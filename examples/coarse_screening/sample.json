@@ -1,0 +1,601 @@
+[
+  {
+    "case": "well_covered",
+    "mode": "off",
+    "wall_seconds": 8.031437926925719,
+    "coarse_executed": 0,
+    "fine_executed": 8,
+    "deferred": 0,
+    "complete": true,
+    "killed": 8,
+    "survived": 0,
+    "errors": 0,
+    "outcomes": [
+      {
+        "id": 0,
+        "coarse": false,
+        "line": 2,
+        "replacement": "rhs_to_none",
+        "status": "killed"
+      },
+      {
+        "id": 1,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Sub",
+        "status": "killed"
+      },
+      {
+        "id": 2,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Mult",
+        "status": "killed"
+      },
+      {
+        "id": 3,
+        "coarse": false,
+        "line": 2,
+        "replacement": "FloorDiv",
+        "status": "killed"
+      },
+      {
+        "id": 4,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Add",
+        "status": "killed"
+      },
+      {
+        "id": 5,
+        "coarse": false,
+        "line": 2,
+        "replacement": "FloorDiv",
+        "status": "killed"
+      },
+      {
+        "id": 6,
+        "coarse": false,
+        "line": 3,
+        "replacement": "negate_expr",
+        "status": "killed"
+      },
+      {
+        "id": 7,
+        "coarse": false,
+        "line": 3,
+        "replacement": "And",
+        "status": "killed"
+      }
+    ],
+    "deferred_ids": []
+  },
+  {
+    "case": "well_covered",
+    "mode": "exhaustive",
+    "wall_seconds": 7.889344733208418,
+    "coarse_executed": 3,
+    "fine_executed": 7,
+    "deferred": 0,
+    "complete": true,
+    "killed": 10,
+    "survived": 0,
+    "errors": 0,
+    "outcomes": [
+      {
+        "id": 0,
+        "coarse": true,
+        "line": 2,
+        "replacement": "rhs_to_none",
+        "status": "killed"
+      },
+      {
+        "id": 1,
+        "coarse": true,
+        "line": 2,
+        "replacement": "remove_statement",
+        "status": "killed"
+      },
+      {
+        "id": 2,
+        "coarse": true,
+        "line": 3,
+        "replacement": "remove_statement",
+        "status": "killed"
+      },
+      {
+        "id": 3,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Sub",
+        "status": "killed"
+      },
+      {
+        "id": 4,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Mult",
+        "status": "killed"
+      },
+      {
+        "id": 5,
+        "coarse": false,
+        "line": 2,
+        "replacement": "FloorDiv",
+        "status": "killed"
+      },
+      {
+        "id": 6,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Add",
+        "status": "killed"
+      },
+      {
+        "id": 7,
+        "coarse": false,
+        "line": 2,
+        "replacement": "FloorDiv",
+        "status": "killed"
+      },
+      {
+        "id": 8,
+        "coarse": false,
+        "line": 3,
+        "replacement": "negate_expr",
+        "status": "killed"
+      },
+      {
+        "id": 9,
+        "coarse": false,
+        "line": 3,
+        "replacement": "And",
+        "status": "killed"
+      }
+    ],
+    "deferred_ids": []
+  },
+  {
+    "case": "well_covered",
+    "mode": "screen",
+    "wall_seconds": 4.892475242726505,
+    "coarse_executed": 3,
+    "fine_executed": 7,
+    "deferred": 0,
+    "complete": true,
+    "killed": 10,
+    "survived": 0,
+    "errors": 0,
+    "outcomes": [
+      {
+        "id": 0,
+        "coarse": true,
+        "line": 2,
+        "replacement": "rhs_to_none",
+        "status": "killed"
+      },
+      {
+        "id": 1,
+        "coarse": true,
+        "line": 2,
+        "replacement": "remove_statement",
+        "status": "killed"
+      },
+      {
+        "id": 2,
+        "coarse": true,
+        "line": 3,
+        "replacement": "remove_statement",
+        "status": "killed"
+      },
+      {
+        "id": 3,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Sub",
+        "status": "killed"
+      },
+      {
+        "id": 4,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Mult",
+        "status": "killed"
+      },
+      {
+        "id": 5,
+        "coarse": false,
+        "line": 2,
+        "replacement": "FloorDiv",
+        "status": "killed"
+      },
+      {
+        "id": 6,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Add",
+        "status": "killed"
+      },
+      {
+        "id": 7,
+        "coarse": false,
+        "line": 2,
+        "replacement": "FloorDiv",
+        "status": "killed"
+      },
+      {
+        "id": 8,
+        "coarse": false,
+        "line": 3,
+        "replacement": "negate_expr",
+        "status": "killed"
+      },
+      {
+        "id": 9,
+        "coarse": false,
+        "line": 3,
+        "replacement": "And",
+        "status": "killed"
+      }
+    ],
+    "deferred_ids": []
+  },
+  {
+    "case": "poorly_covered",
+    "mode": "off",
+    "wall_seconds": 5.0430479645729065,
+    "coarse_executed": 0,
+    "fine_executed": 8,
+    "deferred": 0,
+    "complete": true,
+    "killed": 4,
+    "survived": 4,
+    "errors": 0,
+    "outcomes": [
+      {
+        "id": 0,
+        "coarse": false,
+        "line": 2,
+        "replacement": "rhs_to_none",
+        "status": "survived"
+      },
+      {
+        "id": 1,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Sub",
+        "status": "survived"
+      },
+      {
+        "id": 2,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Mult",
+        "status": "survived"
+      },
+      {
+        "id": 3,
+        "coarse": false,
+        "line": 2,
+        "replacement": "FloorDiv",
+        "status": "killed"
+      },
+      {
+        "id": 4,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Add",
+        "status": "survived"
+      },
+      {
+        "id": 5,
+        "coarse": false,
+        "line": 2,
+        "replacement": "FloorDiv",
+        "status": "killed"
+      },
+      {
+        "id": 6,
+        "coarse": false,
+        "line": 3,
+        "replacement": "negate_expr",
+        "status": "killed"
+      },
+      {
+        "id": 7,
+        "coarse": false,
+        "line": 3,
+        "replacement": "And",
+        "status": "killed"
+      }
+    ],
+    "deferred_ids": []
+  },
+  {
+    "case": "poorly_covered",
+    "mode": "exhaustive",
+    "wall_seconds": 7.230245113372803,
+    "coarse_executed": 3,
+    "fine_executed": 7,
+    "deferred": 0,
+    "complete": true,
+    "killed": 6,
+    "survived": 4,
+    "errors": 0,
+    "outcomes": [
+      {
+        "id": 0,
+        "coarse": true,
+        "line": 2,
+        "replacement": "rhs_to_none",
+        "status": "survived"
+      },
+      {
+        "id": 1,
+        "coarse": true,
+        "line": 2,
+        "replacement": "remove_statement",
+        "status": "killed"
+      },
+      {
+        "id": 2,
+        "coarse": true,
+        "line": 3,
+        "replacement": "remove_statement",
+        "status": "killed"
+      },
+      {
+        "id": 3,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Sub",
+        "status": "survived"
+      },
+      {
+        "id": 4,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Mult",
+        "status": "survived"
+      },
+      {
+        "id": 5,
+        "coarse": false,
+        "line": 2,
+        "replacement": "FloorDiv",
+        "status": "killed"
+      },
+      {
+        "id": 6,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Add",
+        "status": "survived"
+      },
+      {
+        "id": 7,
+        "coarse": false,
+        "line": 2,
+        "replacement": "FloorDiv",
+        "status": "killed"
+      },
+      {
+        "id": 8,
+        "coarse": false,
+        "line": 3,
+        "replacement": "negate_expr",
+        "status": "killed"
+      },
+      {
+        "id": 9,
+        "coarse": false,
+        "line": 3,
+        "replacement": "And",
+        "status": "killed"
+      }
+    ],
+    "deferred_ids": []
+  },
+  {
+    "case": "poorly_covered",
+    "mode": "screen",
+    "wall_seconds": 2.956498780287802,
+    "coarse_executed": 3,
+    "fine_executed": 2,
+    "deferred": 5,
+    "complete": false,
+    "killed": 4,
+    "survived": 1,
+    "errors": 0,
+    "outcomes": [
+      {
+        "id": 0,
+        "coarse": true,
+        "line": 2,
+        "replacement": "rhs_to_none",
+        "status": "survived"
+      },
+      {
+        "id": 1,
+        "coarse": true,
+        "line": 2,
+        "replacement": "remove_statement",
+        "status": "killed"
+      },
+      {
+        "id": 2,
+        "coarse": true,
+        "line": 3,
+        "replacement": "remove_statement",
+        "status": "killed"
+      },
+      {
+        "id": 8,
+        "coarse": false,
+        "line": 3,
+        "replacement": "negate_expr",
+        "status": "killed"
+      },
+      {
+        "id": 9,
+        "coarse": false,
+        "line": 3,
+        "replacement": "And",
+        "status": "killed"
+      }
+    ],
+    "deferred_ids": [
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  },
+  {
+    "case": "counterexample",
+    "mode": "off",
+    "wall_seconds": 2.7635185504332185,
+    "coarse_executed": 0,
+    "fine_executed": 4,
+    "deferred": 0,
+    "complete": true,
+    "killed": 2,
+    "survived": 2,
+    "errors": 0,
+    "outcomes": [
+      {
+        "id": 0,
+        "coarse": false,
+        "line": 2,
+        "replacement": "rhs_to_none",
+        "status": "survived"
+      },
+      {
+        "id": 1,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Add",
+        "status": "survived"
+      },
+      {
+        "id": 2,
+        "coarse": false,
+        "line": 2,
+        "replacement": "FloorDiv",
+        "status": "killed"
+      },
+      {
+        "id": 3,
+        "coarse": false,
+        "line": 3,
+        "replacement": "negate",
+        "status": "killed"
+      }
+    ],
+    "deferred_ids": []
+  },
+  {
+    "case": "counterexample",
+    "mode": "exhaustive",
+    "wall_seconds": 3.3731778524816036,
+    "coarse_executed": 3,
+    "fine_executed": 3,
+    "deferred": 0,
+    "complete": true,
+    "killed": 3,
+    "survived": 3,
+    "errors": 0,
+    "outcomes": [
+      {
+        "id": 0,
+        "coarse": true,
+        "line": 2,
+        "replacement": "rhs_to_none",
+        "status": "survived"
+      },
+      {
+        "id": 1,
+        "coarse": true,
+        "line": 2,
+        "replacement": "remove_statement",
+        "status": "survived"
+      },
+      {
+        "id": 2,
+        "coarse": true,
+        "line": 3,
+        "replacement": "remove_statement",
+        "status": "killed"
+      },
+      {
+        "id": 3,
+        "coarse": false,
+        "line": 2,
+        "replacement": "Add",
+        "status": "survived"
+      },
+      {
+        "id": 4,
+        "coarse": false,
+        "line": 2,
+        "replacement": "FloorDiv",
+        "status": "killed"
+      },
+      {
+        "id": 5,
+        "coarse": false,
+        "line": 3,
+        "replacement": "negate",
+        "status": "killed"
+      }
+    ],
+    "deferred_ids": []
+  },
+  {
+    "case": "counterexample",
+    "mode": "screen",
+    "wall_seconds": 3.7798408959060907,
+    "coarse_executed": 3,
+    "fine_executed": 1,
+    "deferred": 2,
+    "complete": false,
+    "killed": 2,
+    "survived": 2,
+    "errors": 0,
+    "outcomes": [
+      {
+        "id": 0,
+        "coarse": true,
+        "line": 2,
+        "replacement": "rhs_to_none",
+        "status": "survived"
+      },
+      {
+        "id": 1,
+        "coarse": true,
+        "line": 2,
+        "replacement": "remove_statement",
+        "status": "survived"
+      },
+      {
+        "id": 2,
+        "coarse": true,
+        "line": 3,
+        "replacement": "remove_statement",
+        "status": "killed"
+      },
+      {
+        "id": 5,
+        "coarse": false,
+        "line": 3,
+        "replacement": "negate",
+        "status": "killed"
+      }
+    ],
+    "deferred_ids": [
+      3,
+      4
+    ]
+  }
+]

@@ -177,6 +177,11 @@ def format_terminal_report(result: RunResult) -> str:
             f"{counts['timeout']} timeouts, {counts['error']} errors"
         )
         lines.append("  Timeouts are excluded from the displayed score (legacy API scoring unchanged)")
+    if result.deferred:
+        lines.append(
+            f"  INCOMPLETE: {len(result.deferred)} deferred/untested fine mutants; "
+            "displayed score covers observed outcomes only (not an exhaustive score)"
+        )
     if result.errors:
         lines.append(
             f"  {len(result.errors)} mutants errored outside the tests "
@@ -201,6 +206,17 @@ def format_json_report(result: RunResult) -> str:
         "total_mutants": result.total_mutants,
         "mutants_tested": result.mutants_tested,
         "mutants_pruned": result.mutants_pruned,
+        "complete": result.complete,
+        "deferred": len(result.deferred),
+        "deferred_mutants": [
+            {
+                "id": m.mutant_id, "file": m.point.file_path,
+                "line": m.point.lineno, "column": m.point.col_offset,
+                "original": m.point.original_op, "replacement": m.replacement_op,
+                "status": "deferred", "reason": "coarse probe survived or was unresolved",
+            }
+            for m in result.deferred
+        ],
         "killed": counts["killed"],
         "timeouts": counts["timeout"],
         "survived": len(result.survived),

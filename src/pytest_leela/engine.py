@@ -15,6 +15,7 @@ import time
 from collections.abc import Callable
 
 from pytest_leela.ast_analysis import find_mutation_points
+from pytest_leela.coarse import CoarseMode, StatementKey, contains, find_coarse_points, is_coarse, screening_groups
 from pytest_leela.coverage_tracker import collect_coverage
 from pytest_leela.git_diff import changed_lines
 from pytest_leela.models import (
@@ -115,7 +116,12 @@ class Engine:
         use_types: bool = True,
         use_coverage: bool = True,
         enabled_categories: tuple[str, ...] | list[str] | None = None,
+        *,
+        coarse_mode: CoarseMode = "off",
     ) -> None:
+        if coarse_mode not in ("off", "exhaustive", "screen"):
+            raise ValueError(f"unknown coarse mode: {coarse_mode!r}")
+        self.coarse_mode = coarse_mode
         self.use_types = use_types
         self.use_coverage = use_coverage
         self._enabled_categories = enabled_categories
@@ -138,6 +144,8 @@ class Engine:
     ) -> RunResult:
         """Run mutants serially, optionally reporting complete runner-call timings."""
         start = time.monotonic()
+        if shard is not None and self.coarse_mode != "off":
+            raise ShardError("coarse probes require an unsharded run")
 
         _clean_process_state()
         scope = ProjectModuleScope()
@@ -178,6 +186,26 @@ class Engine:
             points, file_stats = enrich_mutation_points(source, points)
             total_enrichment_stats = total_enrichment_stats + file_stats
 
+            if self.coarse_mode != "off":
+                coarse_points = find_coarse_points(source, abs_path, module_name)
+                if diff_lines is not None:
+                    coarse_points = [p for p in coarse_points if p.lineno in file_lines]
+                # Deduplicate only when the replacement probe is actually selected.
+                # RHS-only diffs can select a legacy assignment without its header.
+                points = [
+                    p for p in points
+                    if p.node_type not in ("Assign", "AnnAssign") or not any(
+                        c.node_type == "CoarseAssign" and contains(c, p) for c in coarse_points
+                    )
+                ]
+                for point in coarse_points:
+                    all_mutants.append(Mutant(
+                        point,
+                        "rhs_to_none" if point.node_type == "CoarseAssign" else "remove_statement",
+                        mutant_id,
+                    ))
+                    mutant_id += 1
+
             # Track pruned count
             total_pruned += count_pruned(
                 points, self.use_types, allowed_keys=self._allowed_keys
@@ -197,6 +225,11 @@ class Engine:
                     )
                     mutant_id += 1
 
+        # Coarse peers run first; fines retain their relative order. No persistent
+        # verdict cache: every run re-evaluates probes with current selected tests.
+        groups = screening_groups(all_mutants) if self.coarse_mode == "screen" else {}
+        if self.coarse_mode != "off":
+            all_mutants.sort(key=lambda m: not is_coarse(m))
         total_mutants = len(all_mutants) + total_pruned
 
         # 7. Collect per-test coverage if enabled.
@@ -244,7 +277,13 @@ class Engine:
 
         # 10. Run each mutant
         results: list[MutantResult] = []
+        deferred: list[Mutant] = []
+        blocked_groups: set[StatementKey] = set()
         for mutant, test_ids in zip(all_mutants, mutant_test_ids):
+            group = groups.get(mutant.mutant_id)
+            if not is_coarse(mutant) and group is not None and group in blocked_groups:
+                deferred.append(mutant)
+                continue
             # Check memory limits
             if limits is not None and not is_memory_ok(limits):
                 if on_progress is not None:
@@ -255,7 +294,7 @@ class Engine:
 
             if on_progress is not None:
                 on_progress(
-                    MutationProgress("mutation", len(results), runnable, total_pruned, mutant)
+                    MutationProgress("mutation", len(results) + len(deferred), runnable, total_pruned, mutant)
                 )
             ordering_enabled = (
                 optimize_order
@@ -292,9 +331,15 @@ class Engine:
             if hints is not None:
                 hints.record(key, result.verified_killing_test if result.killed else None)
             results.append(result)
+            if is_coarse(mutant) and group is not None and (
+                result.status != "killed" or result.killing_test == "<timeout>"
+            ):
+                # A survivor is the trigger; unresolved peers also hold the gate,
+                # never masquerading as confirmed kills. Finish all peers.
+                blocked_groups.add(group)
         else:
             if on_progress is not None:
-                on_progress(MutationProgress("done", len(results), runnable, total_pruned))
+                on_progress(MutationProgress("done", len(results) + len(deferred), runnable, total_pruned))
 
         if optimize_order and order_hints is not None:
             order_hints.save()
@@ -317,6 +362,7 @@ class Engine:
             },
             enrichment_stats=total_enrichment_stats,
             diff_base=diff_base,
+            deferred=deferred,
         )
 
     @staticmethod
@@ -328,7 +374,7 @@ class Engine:
         Old/manual points without end coordinates retain single-line lookup.
         """
         point = mutant.point
-        end = (point.end_lineno or point.lineno) if point.node_type == "IfExp" else point.lineno
+        end = (point.end_lineno or point.lineno) if point.node_type in ("IfExp", "CoarseAssign", "Statement") else point.lineno
         return set().union(*(
             coverage_map.tests_for(point.file_path, line)
             for line in range(point.lineno, end + 1)

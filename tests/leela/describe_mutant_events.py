@@ -258,7 +258,7 @@ def describe_LeelaPlugin_event_sink():
         def run(*args, on_mutant_timing, **kwargs):
             on_mutant_timing(MutantTiming(Mutant(point, "Sub", 8), "killed", 0.1))
             assert [event["mutant_id"] for event in _read_events(path)] == [8]
-            return MagicMock(survived=[], errors=[])
+            return MagicMock(survived=[], errors=[], deferred=[])
 
         engine.return_value.run.side_effect = run
         monkeypatch.setattr(
