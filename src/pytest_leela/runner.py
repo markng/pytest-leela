@@ -52,6 +52,7 @@ from pytest_leela.import_hook import (
     remove_hook,
 )
 from pytest_leela.models import Mutant, MutantResult
+from pytest_leela.process_observation import ProcessObservation, observe_processes
 from pytest_leela.celery_state import refresh_celery_tasks
 
 # Pre-cache Django's clear_url_caches at import time.  Doing the import
@@ -554,8 +555,8 @@ def _exit_code_label(exit_code: int) -> str:
 def _inner_run_error(exit_code: int, collector: _ResultCollector) -> str | None:
     """Explain why an inner run that no test failed did not test the mutant.
 
-    Returns None when the run completed and executed at least one test, i.e.
-    the mutant genuinely survived.
+    Returns None when pytest completed and executed at least one test. A
+    survivor still requires the separate child-visibility check in result_for.
     """
     if exit_code not in _COMPLETED_EXIT_CODES:
         reason = f"pytest exited with {_exit_code_label(exit_code)}"
@@ -691,6 +692,7 @@ class InnerSession:
         self.exit_code: int = pytest.ExitCode.OK
         self.crash: str | None = None
         self.elapsed = 0.0
+        self.process_observation: ProcessObservation | None = None
 
     @property
     def import_errors(self) -> list[str]:
@@ -813,7 +815,9 @@ class InnerSession:
                 contextlib.redirect_stderr(io.StringIO()),
                 _interrupt_blocked_run(timeout_seconds, self.timed_out),
                 observe_inner_pytest(self.finder is not None, plugins),
+                observe_processes() as process_observation,
             ):
+                self.process_observation = process_observation
                 self.exit_code = pytest.main(self._args(), plugins=plugins)
         except KeyboardInterrupt:
             raise
@@ -995,6 +999,13 @@ class InnerSession:
                 killing_tests=[],
                 error=error,
             )
+        # A passing child assertion cannot establish survival of a mutation
+        # installed only in this interpreter. Preserve definite failures,
+        # timeouts and earlier runner diagnostics, but do not score this pass.
+        child_error = (
+            self.process_observation.error()
+            if self.process_observation is not None else None
+        )
         return MutantResult(
             mutant=mutant,
             killed=False,
@@ -1003,6 +1014,7 @@ class InnerSession:
             time_seconds=self.elapsed,
             test_ids_run=test_ids_run,
             killing_tests=[],
+            error=child_error,
         )
 
 

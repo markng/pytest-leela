@@ -1,5 +1,9 @@
 # Child mutation observation
 
+This is the historical characterization. The [implementation follow-up](implementation.md)
+changes passing attempts with observed process launches to an unscored error;
+retained JSON evidence below describes the earlier runner behavior.
+
 Ticket `3be19bda-90fa-426f-92af-f1c702d243e8`.
 Public main was fetched at `bae433004e646c7b578ec414bc0f071be4ad6458`;
 local imported baseline `fa35f05` has **no tree diff** against it.
