@@ -23,6 +23,8 @@ MIT licensed — fork it if it doesn't.
 
 ## Install
 
+Requires Python 3.12 or newer.
+
 ```
 pip install pytest-leela
 ```
