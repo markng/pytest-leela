@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `--leela-fast-first` no longer runs an additional clean check for call-phase
+  kills after reordering. Callers must ensure their selected tests are
+  order-independent: order-dependent failures can inflate the mutation score.
+  The default order and controls for inconclusive failures are unchanged.
+
 ## 0.23.1 — 2026-11-27
 
 - Label the serial in-process pytest dispatch model without implying that
@@ -18,8 +25,8 @@
 ## 0.22.0 — 2026-11-27
 
 - Add experimental, default-off `--leela-fast-first` ordering for covering tests.
-  Reordered call-phase kills require a clean verification run, so this option
-  is not a guaranteed speedup. The terminal summary reports its state.
+  At introduction, reordered call-phase kills required a clean verification
+  run. The terminal summary reports its state.
 
 ## 0.21.0 — 2026-11-26
 

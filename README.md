@@ -59,11 +59,16 @@ collection groups and leaves parametrized items in place. Ties stay stable, and
 unmeasured tests go last within each group. It can override the order set by other
 collection hooks within a group; leave it off if your suite depends on that order.
 
-Before crediting a call-phase kill after reordering, Leela runs the entire selected
-subset without the mutation, in the same order, to rule out an unrelated failure.
-That clean run can include slow tests the mutant stopped before reaching, making
-the experiment slower overall. The option does not change which tests are selected,
-the baseline order, or the timeout calculation.
+Fast-first does not run a clean check to verify a call-phase kill after
+reordering. **Use it only if you have verified that the selected tests are
+order-independent.** For example, if a fast test expects a slower test to
+prepare shared state, fast-first may run it first. That test can fail even
+without the mutation, so Leela can report a false kill and inflate the score.
+Rerun without `--leela-fast-first` to compare with the original ordering.
+
+The option does not change which tests are selected, the baseline order, or
+the timeout calculation. Leela still uses clean controls for inconclusive
+setup, teardown, collection, and import failures.
 
 When no `--target` is given, pytest-leela auto-discovers source files:
 

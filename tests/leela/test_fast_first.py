@@ -101,7 +101,7 @@ def test_module_fixture_setup_count(pytester, global_sort):
 
 
 @pytest.mark.parametrize('failure_phase', ['setup', 'call', 'causal', 'unchanged', 'single'])
-def test_fast_first_clean_control_does_not_credit_order_dependent_failure(tmp_path, monkeypatch, failure_phase):
+def test_fast_first_skips_call_controls_but_keeps_setup_controls(tmp_path, monkeypatch, failure_phase):
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(tmp_path))
     source = 'def neutral(value, zero):\n    return value + zero\n'
@@ -151,9 +151,15 @@ def test_consume(prepared):
 
     monkeypatch.setattr(pytest, 'main', observe)
     ordered = run_tests_for_mutant(*args, **common, fast_first=True)
-    assert calls == (['mutant'] if failure_phase in {'unchanged', 'single'} else ['mutant', 'clean'])
+    assert calls == (['mutant', 'clean'] if failure_phase == 'setup' else ['mutant'])
     if failure_phase in {'causal', 'unchanged', 'single'}:
         assert ordinary.status == ordered.status == 'killed'
+        assert ordered.killing_test == second
+    elif failure_phase == 'call':
+        # The unchanged arithmetic survives, but the reordered test fails
+        # because its preparation test has not run. This is the opt-in risk.
+        assert ordinary.status == 'survived'
+        assert ordered.status == 'killed'
         assert ordered.killing_test == second
     else:
         assert ordinary.status == 'survived'
@@ -183,7 +189,7 @@ def test_fast_first_summary_once_without_changing_outer_order(pytester, enabled)
     output = result.stdout.str()
     assert output.count('Fast-first ordering:') == 1
     expected = (
-        'on (experimental; reordered kills can add a clean run)' if enabled
+        'on (experimental; caller must ensure order-independent tests; order dependence can inflate the score)' if enabled
         else 'off (default; --leela-fast-first is experimental)'
     )
     label = f'Fast-first ordering: {expected}'
