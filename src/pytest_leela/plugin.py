@@ -428,7 +428,7 @@ class LeelaPlugin:
                     from pytest_leela.order_hints import OrderHints
 
                     try:
-                        hint_path = self.config.cache.mkdir("leela") / "order-v1.json"
+                        hint_path = self.config.cache.mkdir("leela") / "order-v2.json"
                         order_hints = OrderHints(hint_path, self.config.rootpath)
                     except OSError:
                         pass

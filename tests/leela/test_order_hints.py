@@ -8,7 +8,7 @@ import pytest
 
 from pytest_leela.ast_analysis import find_mutation_points
 from pytest_leela.models import Mutant
-from pytest_leela.order_hints import MAX_BYTES, MAX_HINTS, OrderHints, mutation_fingerprint
+from pytest_leela.order_hints import MAX_BYTES, MAX_HINTS, VERSION, OrderHints, mutation_fingerprint
 from pytest_leela.runner import (
     InnerSession, _OptimizeOrder, ProjectModuleScope, run_tests_for_mutant,
 )
@@ -67,7 +67,7 @@ def test_atomic_concurrent_snapshots_and_no_temporary_files(tmp_path):
         hints = OrderHints(path, tmp_path)
         hints.record(f'{i:064x}', f'test.py::test_{i}')
         hints.save()
-        assert json.loads(path.read_text())['version'] == 1
+        assert json.loads(path.read_text())['version'] == VERSION
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(write, range(40)))
     assert list(tmp_path.iterdir()) == [path]
@@ -150,6 +150,8 @@ def test_fresh_process_cli_cold_warm_stale_invalid_and_off(pytester):
                 coverage.test_times.update({
                     "test_calc.py::test_fast": 0.01,
                     "test_calc.py::test_kill": 0.1,
+                    "test_calc.py::test_multiply_fast": 0.02,
+                    "test_calc.py::test_multiply_kill": 0.2,
                 })
     ''')
     pytester.makepyfile(calc=SOURCE)
@@ -169,10 +171,10 @@ def test_fresh_process_cli_cold_warm_stale_invalid_and_off(pytester):
             note('kill')
             assert add(2, 1) == 3
     ''')
-    cache = pytester.path / '.pytest_cache/d/leela/order-v1.json'
+    cache = pytester.path / '.pytest_cache/d/leela/order-v2.json'
     count = 0
 
-    def run(enabled=True):
+    def run(enabled=True, expected=2):
         nonlocal count
         count += 1
         (pytester.path / 'ran').unlink(missing_ok=True)
@@ -182,10 +184,10 @@ def test_fresh_process_cli_cold_warm_stale_invalid_and_off(pytester):
                                               f'--leela-jsonl={event}', *flags)
         assert result.ret == 0
         events = [json.loads(line) for line in (pytester.path / event).read_text().splitlines()]
-        assert len(events) == 2
+        assert len(events) == expected
         assert all(e['verdict'] == 'killed' for e in events)
         return [line for line in (pytester.path / 'ran').read_text().splitlines()
-                if not line.endswith(':3')]
+                if not line.endswith((':3', ':6'))]
 
     cold = ['fast:1', 'kill:1', 'fast:2', 'kill:2']
     assert run() == cold
@@ -203,6 +205,31 @@ def test_fresh_process_cli_cold_warm_stale_invalid_and_off(pytester):
     cache.unlink()
     run(enabled=False)
     assert not cache.exists()
+
+    # A fresh process sees two new mutations in the same file, but still
+    # actually executes the cached killer before the unchanged Add mutants.
+    cache.write_text(json.dumps(saved))
+    pytester.makepyfile(calc=SOURCE + "\n\ndef multiply(x, y):\n    return x * y\n")
+    with (pytester.path / "test_calc.py").open("a") as test:
+        test.write("""
+from calc import multiply
+
+def multiply_note(name):
+    value = multiply(2, 3)
+    with Path('ran').open('a') as out:
+        out.write(f'{name}:{value}\\n')
+    return value
+
+def test_multiply_fast():
+    multiply_note('new-fast')
+
+def test_multiply_kill():
+    assert multiply_note('new-kill') == 6
+""")
+    assert run(expected=4) == [
+        'kill:1', 'kill:2', 'new-fast:5', 'new-kill:5',
+        'new-fast:0', 'new-kill:0',
+    ]
     help_result = pytester.runpytest_subprocess('--help')
     assert '--leela-optimize-order' in help_result.stdout.str()
     assert '--leela-fast-first' not in help_result.stdout.str()
@@ -244,3 +271,24 @@ def test_unwritable_directory_does_not_read_hints(tmp_path, monkeypatch):
     assert not hints.writable
     hints.save()
     assert not path.exists()
+
+
+def test_same_file_edit_preserves_unrelated_cached_killer(tmp_path):
+    path = str(tmp_path / "calc.py")
+    initial = mutation_fingerprint(mutant(tmp_path), SOURCE, tmp_path)
+    assert initial is not None
+    cache = tmp_path / "hints.json"
+    before = OrderHints(cache, tmp_path)
+    before.record(initial, "test_calc.py::test_add")
+    before.save()
+
+    sibling = "def multiply(x, y):\n    return x * y\n\n"
+    for edited in (sibling + SOURCE, SOURCE + "\n\n" + sibling):
+        points = find_mutation_points(edited, path, "calc")
+        old = Mutant(next(p for p in points if p.original_op == "Add"), "Sub", 90)
+        new = Mutant(next(p for p in points if p.original_op == "Mult"), "Add", 0)
+        warmed = OrderHints(cache, tmp_path)
+        reloaded = mutation_fingerprint(old, edited, tmp_path)
+        assert warmed.get(reloaded, ["test_calc.py::test_add"]) == "test_calc.py::test_add"
+        assert warmed.get(mutation_fingerprint(new, edited, tmp_path), ["test_calc.py::test_add"]) is None
+        assert warmed.get(reloaded, ["test_calc.py::test_multiply"]) is None

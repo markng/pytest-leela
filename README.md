@@ -71,15 +71,17 @@ This promotion can cross the cold ordering's fixture boundaries, so warm runs
 also require order-independent tests. The baseline and ordinary tests are not
 reordered. Existing first-failure short-circuiting is unchanged.
 
-Hints use a versioned SHA-256 identity over the checkout-relative file, whole-file
-AST (including coordinates), mutation point structure and replacement. They do
-not use integer mutant IDs or absolute checkout paths. Code changes conservatively
-invalidate that file's hints; unrelated enumeration changes do not. Only a fresh
+Hints identify the checkout-relative file, the enclosing function's lexical
+name and location-independent AST, and the mutation's position within that
+function. Adding a mutant in an unrelated function in the same file does not
+discard existing hints. Changed functions use fresh hints; module-level or
+ambiguous locations fall back to a conservative file identity. Integer mutant
+IDs and absolute checkout paths are never keys. Only a fresh
 call-phase failure can become a hint—not timeouts, runner errors, or inconclusive
 setup/teardown/import/collection failures and their controls. No extra clean
 control is added. Hints contain test node IDs, not verdicts.
 
-The bounded cache is `.pytest_cache/d/leela/order-v1.json` under pytest's root
+The bounded cache is `.pytest_cache/d/leela/order-v2.json` under pytest's root
 (or the equivalent under a configured `cache_dir`). `.pytest_cache/` is gitignored;
 for a custom cache directory, gitignore that directory too. At most 2,048 hints
 and 1 MiB are retained; oldest entries are discarded. Writes use same-directory
@@ -110,9 +112,9 @@ and save only the gitignored hint directory around your existing test step:
 - uses: actions/cache@v4
   with:
     path: .pytest_cache/d/leela/
-    key: ${{ runner.os }}-leela-order-v1-${{ github.sha }}
+    key: ${{ runner.os }}-leela-order-v2-${{ github.sha }}
     restore-keys: |
-      ${{ runner.os }}-leela-order-v1-
+      ${{ runner.os }}-leela-order-v2-
 - run: python -m pytest --leela --target src/your_package --leela-optimize-order
 ```
 
