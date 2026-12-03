@@ -133,7 +133,8 @@ class ProjectModuleScope:
         module they reference: re-executing them re-registers into
         process-global registries, which Django rejects, and re-importing a
         module they reference would split class identity (a kept model
-        subclassing the old copy of a re-imported mixin).
+        subclassing the old copy of a re-imported mixin). Their package
+        ancestors stay loaded too, preserving parent/child module identity.
         """
         project = {
             name
@@ -144,6 +145,14 @@ class ProjectModuleScope:
             and not name.startswith(_KEEP_PREFIXES)
         }
         pinned = _referenced_closure(_django_registry_module_names(), project)
+        # A cached child is not reattached when its evicted parent is imported
+        # again. Keep ancestors of the entire closure, but do not traverse their
+        # namespaces: package attributes also reference ordinary mutable siblings.
+        for name in tuple(pinned):
+            parent = name.rpartition(".")[0]
+            while parent:
+                pinned.add(parent)
+                parent = parent.rpartition(".")[0]
         return frozenset(project - pinned)
 
 
