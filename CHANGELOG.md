@@ -2,10 +2,15 @@
 
 ## Unreleased
 
-- Fast-first tries cheaper covering files first within fixture-safe sibling
+- Replace the experimental ordering flag with `--leela-optimize-order` (no alias).
+  Try the last fresh call-phase killing test for the same stable mutation first,
+  if still selected, then retain timing ordering. Persist bounded advisory hints
+  in the checkout's pytest cache; never cache verdicts or skip execution.
+
+- Optimize-order tries cheaper covering files first within fixture-safe sibling
   groups, then cheaper tests within their existing collector groups.
 
-- `--leela-fast-first` no longer runs an additional clean check for call-phase
+- `--leela-optimize-order` no longer runs an additional clean check for call-phase
   kills after reordering. Callers must ensure their selected tests are
   order-independent: order-dependent failures can inflate the mutation score.
   The default order and controls for inconclusive failures are unchanged.

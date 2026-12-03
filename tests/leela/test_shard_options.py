@@ -63,7 +63,7 @@ def test_plan_options_write_after_collection(plan_cli, tmp_path):
 @pytest.mark.parametrize(
     ('options', 'diagnostic'),
     [
-        (['--leela-write-plan=plan.json', '--leela-shard-count=1', '--leela-fast-first'], 'without diff, fast-first'),
+        (['--leela-write-plan=plan.json', '--leela-shard-count=1', '--leela-optimize-order'], 'without diff, optimize-order'),
         (['--leela-shard-count=1'], 'use --leela-write-plan'),
         (['--leela-write-plan=plan.json', '--leela-shard-count=1', '--leela-plan=other.json'], 'use --leela-write-plan'),
         (['--leela-write-plan=plan.json', '--leela-shard-count=1', '--leela-shard=0/1'], 'use --leela-write-plan'),

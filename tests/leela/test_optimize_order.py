@@ -6,16 +6,23 @@ import pytest
 
 from pytest_leela.ast_analysis import find_mutation_points
 from pytest_leela.models import Mutant
-from pytest_leela.runner import InnerSession, ProjectModuleScope, _FastFirst, run_tests_for_mutant
+from pytest_leela.runner import InnerSession, ProjectModuleScope, _OptimizeOrder, run_tests_for_mutant
 
 
-def test_fast_first_keeps_all_items_and_stable_ties():
+@pytest.fixture(autouse=True)
+def isolated_project_roots(tmp_path, pytester):
+    # Keep nested sandbox projects independent of the checkout's pytest root.
+    (tmp_path / 'pytest.ini').write_text('[pytest]\n')
+    pytester.makeini('[pytest]')
+
+
+def test_optimize_order_keeps_all_items_and_stable_ties():
     parent = object()
     items = [SimpleNamespace(nodeid=name, parent=parent) for name in (
         'missing', 'slow', 'tie_b', 'tie_a', 'invalid', 'missing_again', 'zero', 'negative',
     )]
     original = items.copy()
-    ordering = _FastFirst({'slow': 8, 'tie_a': 1, 'tie_b': 1, 'invalid': float('nan'),
+    ordering = _OptimizeOrder({'slow': 8, 'tie_a': 1, 'tie_b': 1, 'invalid': float('nan'),
                            'zero': 0.0, 'negative': -1.0})
     hook = ordering.pytest_collection_modifyitems(items)
     next(hook)
@@ -31,7 +38,7 @@ def test_fast_first_keeps_all_items_and_stable_ties():
     (True, True, False, False),
     (True, True, True, True),
 ])
-def test_mutant_fast_first_requires_opt_in_selection_and_timings(
+def test_mutant_optimize_order_requires_opt_in_selection_and_timings(
     monkeypatch, enabled, selected, timed, expected,
 ):
     nodeid = 'test_calc.py::test_a'
@@ -44,21 +51,21 @@ def test_mutant_fast_first_requires_opt_in_selection_and_timings(
     monkeypatch.setattr(pytest, 'main', fake_main)
     session = InnerSession(
         object(), [nodeid] if selected else None, None, ProjectModuleScope(),
-        test_times={nodeid: 0.0} if timed else None, fast_first=enabled,
+        test_times={nodeid: 0.0} if timed else None, optimize_order=enabled,
     )
     session._run_pytest()
     assert session.crash is None
     assert bool(recorded)
-    assert any(isinstance(plugin, _FastFirst) for plugin in recorded) is expected
+    assert any(isinstance(plugin, _OptimizeOrder) for plugin in recorded) is expected
 
 
-def test_fast_first_preserves_parent_runs_and_parameter_barriers():
+def test_optimize_order_preserves_parent_runs_and_parameter_barriers():
     first, second = object(), object()
     items = [SimpleNamespace(nodeid=name, parent=parent, callspec=call) for name, parent, call in (
         ('slow', first, None), ('fast', first, None), ('param', first, object()),
         ('after', first, None), ('other', second, None), ('return', first, None),
     )]
-    hook = _FastFirst({'slow': 9, 'fast': 2, 'param': 0, 'after': 1,
+    hook = _OptimizeOrder({'slow': 9, 'fast': 2, 'param': 0, 'after': 1,
                        'other': 0, 'return': 0}).pytest_collection_modifyitems(items)
     next(hook)
     with pytest.raises(StopIteration):
@@ -71,7 +78,7 @@ def test_module_fixture_setup_count(pytester, global_sort):
     pytester.makeconftest('''
         import pytest
         from pathlib import Path
-        from pytest_leela.runner import _FastFirst
+        from pytest_leela.runner import _OptimizeOrder
 
         times = {
             'test_a.py::test_one': 3, 'test_a.py::test_two': 1,
@@ -86,7 +93,7 @@ def test_module_fixture_setup_count(pytester, global_sort):
         def pytest_collection_modifyitems(items):
             items.sort(key=lambda item: times[item.nodeid])
     ''' if global_sort else '''
-        pytest_collection_modifyitems = _FastFirst(times).pytest_collection_modifyitems
+        pytest_collection_modifyitems = _OptimizeOrder(times).pytest_collection_modifyitems
     '''))
     pytester.makepyfile(
         test_a='def test_one(): pass\ndef test_two(): pass',
@@ -100,8 +107,9 @@ def test_module_fixture_setup_count(pytester, global_sort):
     assert output.index('test_a.py::test_two PASSED') < output.index('test_a.py::test_one PASSED')
 
 
+@pytest.mark.parametrize('warm', [False, True])
 @pytest.mark.parametrize('failure_phase', ['setup', 'call', 'causal', 'unchanged', 'single'])
-def test_fast_first_skips_call_controls_but_keeps_setup_controls(tmp_path, monkeypatch, failure_phase):
+def test_optimize_order_skips_call_controls_but_keeps_setup_controls(tmp_path, monkeypatch, failure_phase, warm):
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(tmp_path))
     source = 'def neutral(value, zero):\n    return value + zero\n'
@@ -150,7 +158,9 @@ def test_consume(prepared):
         return main(argv, plugins=plugins)
 
     monkeypatch.setattr(pytest, 'main', observe)
-    ordered = run_tests_for_mutant(*args, **common, fast_first=True)
+    ordered = run_tests_for_mutant(
+        *args, **common, optimize_order=True, preferred_test=second if warm else None,
+    )
     assert calls == (['mutant', 'clean'] if failure_phase == 'setup' else ['mutant'])
     if failure_phase in {'causal', 'unchanged', 'single'}:
         assert ordinary.status == ordered.status == 'killed'
@@ -165,10 +175,11 @@ def test_consume(prepared):
         assert ordinary.status == 'survived'
         assert ordered.status == 'error', ordered
         assert 'control run also failed' in (ordered.error or '')
+        assert ordered.verified_killing_test is None
 
 
 @pytest.mark.parametrize('enabled', [False, True])
-def test_fast_first_summary_once_without_changing_outer_order(pytester, enabled):
+def test_optimize_order_summary_once_without_changing_outer_order(pytester, enabled):
     pytester.makepyfile(calc='def double(x):\n    return x * 2')
     pytester.makepyfile(test_calc='''
         from calc import double
@@ -179,7 +190,7 @@ def test_fast_first_summary_once_without_changing_outer_order(pytester, enabled)
         def test_second():
             assert double(3) == 6
     ''')
-    flags = ['--leela-fast-first'] if enabled else []
+    flags = ['--leela-optimize-order'] if enabled else []
     result = pytester.runpytest_subprocess(
         '-v', '--leela', '--target', 'calc.py', '-p', 'no:cacheprovider',
         '--leela-html', 'report.html', '--leela-jsonl', 'events.jsonl', *flags,
@@ -187,19 +198,19 @@ def test_fast_first_summary_once_without_changing_outer_order(pytester, enabled)
     assert result.ret == pytest.ExitCode.OK
     result.assert_outcomes(passed=2)
     output = result.stdout.str()
-    assert output.count('Fast-first ordering:') == 1
+    assert output.count('Optimize-order ordering:') == 1
     expected = (
         'on (experimental; caller must ensure order-independent tests; order dependence can inflate the score)' if enabled
-        else 'off (default; --leela-fast-first is experimental)'
+        else 'off (default; --leela-optimize-order is experimental)'
     )
-    label = f'Fast-first ordering: {expected}'
+    label = f'Optimize-order ordering: {expected}'
     assert label in output
     report = (pytester.path / 'report.html').read_text(encoding='utf-8')
-    assert report.count(f'<span id="fast-first-ordering">{label}</span>') == 1
+    assert report.count(f'<span id="optimize-order-ordering">{label}</span>') == 1
     assert output.index('test_calc.py::test_first PASSED') < output.index('test_calc.py::test_second PASSED')
 
 
-def test_fast_first_moves_whole_files_within_package_fixture_boundaries(pytester):
+def test_optimize_order_moves_whole_files_within_package_fixture_boundaries(pytester):
     (pytester.path / 'pkg_a').mkdir()
     (pytester.path / 'pkg_b').mkdir()
     for package in ('pkg_a', 'pkg_b'):
@@ -220,7 +231,7 @@ def package_setup():
     pytester.makeconftest("""
         import pytest
         from pathlib import Path
-        from pytest_leela.runner import _FastFirst
+        from pytest_leela.runner import _OptimizeOrder
 
         times = {
             f'{package}/{name}.py::test_{test}': duration
@@ -230,7 +241,7 @@ def package_setup():
             ]
             for test, duration in [('one', first), ('two', second)]
         }
-        pytest_collection_modifyitems = _FastFirst(times).pytest_collection_modifyitems
+        pytest_collection_modifyitems = _OptimizeOrder(times).pytest_collection_modifyitems
 
     """)
     result = pytester.runpytest_subprocess('-v', '-p', 'no:cacheprovider')
@@ -244,7 +255,7 @@ def package_setup():
 
 
 @pytest.mark.parametrize('split_module', [False, True])
-def test_fast_first_does_not_move_files_across_fixture_barriers(pytester, split_module):
+def test_optimize_order_does_not_move_files_across_fixture_barriers(pytester, split_module):
     if split_module:
         pytester.makepyfile(test_b='def test_one(): pass\ndef test_two(): pass')
     else:
@@ -261,7 +272,7 @@ def test_fast_first_does_not_move_files_across_fixture_barriers(pytester, split_
     pytester.makepyfile(test_a='def test_one(): pass', test_c='def test_one(): pass')
     pytester.makeconftest("""
         import pytest
-        from pytest_leela.runner import _FastFirst
+        from pytest_leela.runner import _OptimizeOrder
 
         @pytest.hookimpl(tryfirst=True)
         def pytest_collection_modifyitems(items):
@@ -269,7 +280,7 @@ def test_fast_first_does_not_move_files_across_fixture_barriers(pytester, split_
                 items[:] = [items[i] for i in (1, 0, 2, 3)]
             before = list(items)
             times = {item.nodeid: 10 - i for i, item in enumerate(items)}
-            hook = _FastFirst(times).pytest_collection_modifyitems(items)
+            hook = _OptimizeOrder(times).pytest_collection_modifyitems(items)
             next(hook)
             next(hook, None)
             assert items == before
@@ -278,7 +289,7 @@ def test_fast_first_does_not_move_files_across_fixture_barriers(pytester, split_
     result.assert_outcomes(passed=4 if split_module else 6)
 
 
-def test_fast_first_reorders_real_file_collectors_inside_the_mutant(pytester):
+def test_optimize_order_reorders_real_file_collectors_inside_the_mutant(pytester):
     # Run the ordering hook in this process: a subprocess otherwise imports
     # the unchanged runner and cannot distinguish live ordering mutants.
     for package in ("pkg_a", "pkg_b"):
@@ -299,13 +310,13 @@ def test_fast_first_reorders_real_file_collectors_inside_the_mutant(pytester):
         "pkg_b/test_faster.py::test_case",
     ]
     times = dict(zip(original, (30, 10, 1), strict=True))
-    hook = _FastFirst(times).pytest_collection_modifyitems(items)
+    hook = _OptimizeOrder(times).pytest_collection_modifyitems(items)
     next(hook)
     next(hook, None)
     assert [item.nodeid for item in items] == [original[1], original[0], original[2]]
 
 
-def test_fast_first_keeps_distinct_adjacent_file_barriers_inside_the_mutant(pytester):
+def test_optimize_order_keeps_distinct_adjacent_file_barriers_inside_the_mutant(pytester):
     pytester.makepyfile(
         test_left="def test_left(): pass",
         test_right="def test_right(): pass",
@@ -338,7 +349,7 @@ def test_fast_first_keeps_distinct_adjacent_file_barriers_inside_the_mutant(pyte
     ]
     before = items.copy()
     times = {item.nodeid: duration for item, duration in zip(items, (40, 100, 50, 30, 20, 10, 1), strict=True)}
-    hook = _FastFirst(times).pytest_collection_modifyitems(items)
+    hook = _OptimizeOrder(times).pytest_collection_modifyitems(items)
     next(hook)
     next(hook, None)
     assert items == before

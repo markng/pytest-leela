@@ -1,0 +1,246 @@
+"""Persistent hints are ordering advice, never reusable test outcomes."""
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from pytest_leela.ast_analysis import find_mutation_points
+from pytest_leela.models import Mutant
+from pytest_leela.order_hints import MAX_BYTES, MAX_HINTS, OrderHints, mutation_fingerprint
+from pytest_leela.runner import (
+    InnerSession, _OptimizeOrder, ProjectModuleScope, run_tests_for_mutant,
+)
+
+SOURCE = 'def add(x, y):\n    return x + y\n'
+
+
+def mutant(root, number=0):
+    point = next(p for p in find_mutation_points(SOURCE, str(root / 'calc.py'), 'calc')
+                 if p.original_op == 'Add')
+    return Mutant(point, 'Sub', number)
+
+
+def test_fingerprint_stability_and_code_invalidation(tmp_path):
+    a, b = tmp_path / 'a', tmp_path / 'b'
+    key = mutation_fingerprint(mutant(a), SOURCE, a)
+    assert key == mutation_fingerprint(mutant(b, 999), SOURCE, b)
+    assert key != mutation_fingerprint(mutant(a), SOURCE.replace('x + y', 'x + 1'), a)
+    assert key != mutation_fingerprint(replace(mutant(a), replacement_op='Mult'), SOURCE, a)
+    other = replace(mutant(a), point=replace(mutant(a).point, file_path=str(a / 'other.py')))
+    assert key != mutation_fingerprint(other, SOURCE, a)
+    assert mutation_fingerprint(mutant(a), SOURCE, b) is None
+
+
+@pytest.mark.parametrize('content', [None, '{broken', '[]', '{"version": 2}',
+    '{"version": 1, "hints": {"bad": 4}}', '\udcff', 'x' * (MAX_BYTES + 1)])
+def test_invalid_or_missing_is_cold(tmp_path, content):
+    path = tmp_path / 'order.json'
+    if content is not None:
+        path.write_bytes(content.encode('utf-8', errors='surrogateescape'))
+    hints = OrderHints(path, tmp_path)
+    assert hints.get('a' * 64, ['test.py::test_a']) is None
+    hints.record('a' * 64, 'test.py::test_a')
+    hints.save()
+    assert OrderHints(path, tmp_path).get('a' * 64, ['test.py::test_a']) == 'test.py::test_a'
+
+
+def test_selection_invalidation_and_bounds(tmp_path):
+    path = tmp_path / 'order.json'
+    hints = OrderHints(path, tmp_path)
+    for i in range(MAX_HINTS + 2):
+        hints.record(f'{i:064x}', 'test.py::test_a')
+    hints.save()
+    assert len(hints.entries) == MAX_HINTS
+    assert path.stat().st_size <= MAX_BYTES
+    key = f'{MAX_HINTS:064x}'
+    assert hints.get(key, ['test.py::test_other']) is None
+    assert hints.get(key, None) is None
+    hints.record(key, None)
+    assert hints.get(key, ['test.py::test_a']) is None
+
+
+def test_atomic_concurrent_snapshots_and_no_temporary_files(tmp_path):
+    path = tmp_path / 'order.json'
+    def write(i):
+        hints = OrderHints(path, tmp_path)
+        hints.record(f'{i:064x}', f'test.py::test_{i}')
+        hints.save()
+        assert json.loads(path.read_text())['version'] == 1
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(write, range(40)))
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_unwritable_and_failed_replace_are_cold(tmp_path, monkeypatch):
+    path = tmp_path / 'order.json'
+    hints = OrderHints(path, tmp_path)
+    hints.record('a' * 64, 'test.py::test_a')
+    hints.save()
+    monkeypatch.setattr('pytest_leela.order_hints.os.access', lambda *args: False)
+    cold = OrderHints(path, tmp_path)
+    assert cold.entries == {}
+    assert not cold.writable
+    def fail(*args):
+        raise OSError('read only')
+    monkeypatch.setattr('pytest_leela.order_hints.os.replace', fail)
+    hints.save()
+    assert hints.entries == {}
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize('preferred,expected', [('slow', ['slow', 'fast', 'tie']),
+                                               ('missing', ['fast', 'tie', 'slow'])])
+def test_priority_exactly_once_and_rest_stable(preferred, expected):
+    parent = object()
+    items = [SimpleNamespace(nodeid=name, parent=parent) for name in ['fast', 'slow', 'tie']]
+    hook = _OptimizeOrder({'fast': 1, 'tie': 1, 'slow': 9}, preferred).pytest_collection_modifyitems(items)
+    next(hook)
+    with pytest.raises(StopIteration):
+        next(hook)
+    assert [item.nodeid for item in items] == expected
+
+
+@pytest.mark.parametrize('preferred,ran', [
+    ('test_calc.py::test_kill', ['kill']),
+    ('test_calc.py::test_survive', ['survive', 'kill']),
+    ('test_calc.py::missing', ['survive', 'kill']),
+    ('test_calc.py::test_survive', ['survive']),
+])
+def test_real_hint_executes_or_falls_back_without_duplicates(tmp_path, monkeypatch, preferred, ran):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    (tmp_path / 'pytest.ini').write_text('[pytest]\n')
+    (tmp_path / 'calc.py').write_text(SOURCE)
+    (tmp_path / 'test_calc.py').write_text('''
+from pathlib import Path
+from calc import add
+
+def test_survive():
+    with Path('ran').open('a') as f: f.write('survive\\n')
+    assert add(2, 0) == 2
+
+def test_kill():
+    with Path('ran').open('a') as f: f.write('kill\\n')
+    assert add(2, 1) == 3
+''')
+    selection = ['test_calc.py::test_survive']
+    if ran != ['survive']:
+        selection.append('test_calc.py::test_kill')
+    result = run_tests_for_mutant(mutant(tmp_path), {'calc': SOURCE},
+        {'calc': str(tmp_path / 'calc.py')}, test_ids=selection,
+        test_times=dict(zip(selection, [1, 2])), scope=ProjectModuleScope(str(tmp_path)),
+        optimize_order=True, preferred_test=preferred)
+    assert result.status == ('survived' if ran == ['survive'] else 'killed')
+    assert result.verified_killing_test == (None if ran == ['survive'] else 'test_calc.py::test_kill')
+    assert (tmp_path / 'ran').read_text().splitlines() == ran
+
+
+def test_fresh_process_cli_cold_warm_stale_invalid_and_off(pytester):
+    pytester.makeini('[pytest]')
+    pytester.makepyprojecttoml('[tool.pytest-leela]\noperators = ["arithmetic"]\n')
+    pytester.makeconftest('''
+        import pytest
+
+        @pytest.hookimpl(tryfirst=True)
+        def pytest_sessionfinish(session, exitstatus):
+            coverage = session.config.pluginmanager.get_plugin("leela-coverage")
+            if coverage is not None:
+                coverage.test_times.update({
+                    "test_calc.py::test_fast": 0.01,
+                    "test_calc.py::test_kill": 0.1,
+                })
+    ''')
+    pytester.makepyfile(calc=SOURCE)
+    pytester.makepyfile(test_calc='''
+        from pathlib import Path
+        from calc import add
+
+        def note(name):
+            with Path('ran').open('a') as f:
+                f.write(f'{name}:{add(2, 1)}\\n')
+
+        def test_fast():
+            note('fast')
+            assert add(0, 0) == 0
+
+        def test_kill():
+            note('kill')
+            assert add(2, 1) == 3
+    ''')
+    cache = pytester.path / '.pytest_cache/d/leela/order-v1.json'
+    count = 0
+
+    def run(enabled=True):
+        nonlocal count
+        count += 1
+        (pytester.path / 'ran').unlink(missing_ok=True)
+        event = f'events-{count}.jsonl'
+        flags = ['--leela-optimize-order'] if enabled else []
+        result = pytester.runpytest_subprocess('--leela', '--target=calc.py',
+                                              f'--leela-jsonl={event}', *flags)
+        assert result.ret == 0
+        events = [json.loads(line) for line in (pytester.path / event).read_text().splitlines()]
+        assert len(events) == 2
+        assert all(e['verdict'] == 'killed' for e in events)
+        return [line for line in (pytester.path / 'ran').read_text().splitlines()
+                if not line.endswith(':3')]
+
+    cold = ['fast:1', 'kill:1', 'fast:2', 'kill:2']
+    assert run() == cold
+    saved = json.loads(cache.read_text())
+    assert set(saved['hints'].values()) == {'test_calc.py::test_kill'}
+    assert run() == ['kill:1', 'kill:2']
+    for stale in ['test_calc.py::test_fast', 'test_calc.py::missing']:
+        cache.write_text(json.dumps({**saved, 'hints': dict.fromkeys(saved['hints'], stale)}))
+        assert run() == cold
+    cache.write_text('{corrupt')
+    assert run() == cold
+    before = cache.read_bytes()
+    run(enabled=False)
+    assert cache.read_bytes() == before
+    cache.unlink()
+    run(enabled=False)
+    assert not cache.exists()
+    help_result = pytester.runpytest_subprocess('--help')
+    assert '--leela-optimize-order' in help_result.stdout.str()
+    assert '--leela-fast-first' not in help_result.stdout.str()
+    rejected = pytester.runpytest_subprocess('--leela-fast-first')
+    assert rejected.ret == pytest.ExitCode.USAGE_ERROR
+
+
+@pytest.mark.parametrize('kind', ['timeout', 'crash', 'exit', 'setup', 'error_exit', 'survived', 'call'])
+def test_only_fresh_call_failure_is_hint_evidence(tmp_path, kind):
+    session = InnerSession(None, ['test.py::test_a'], None, ProjectModuleScope())
+    session.collector.total = 1
+    session.collector.failed = ['test.py::test_a']
+    if kind == 'timeout':
+        session.timed_out.set()
+    elif kind == 'crash':
+        session.crash = 'crashed'
+    elif kind == 'exit':
+        session.collector.deliberate_exit = 'exit'
+    elif kind == 'error_exit':
+        session.exit_code = pytest.ExitCode.USAGE_ERROR
+    elif kind in {'setup', 'survived'}:
+        session.collector.failed = []
+        if kind == 'setup':
+            session.collector.errors = ['test.py::test_a']
+    result = session.result_for(mutant(tmp_path))
+    assert result.verified_killing_test == ('test.py::test_a' if kind == 'call' else None)
+
+
+def test_unwritable_directory_does_not_read_hints(tmp_path, monkeypatch):
+    path = tmp_path / 'order.json'
+    def fail(*args, **kwargs):
+        raise OSError('read only directory')
+    def unexpected_read(*args, **kwargs):
+        pytest.fail('unwritable cache must be cold without reading hints')
+    monkeypatch.setattr('pytest_leela.order_hints.tempfile.NamedTemporaryFile', fail)
+    monkeypatch.setattr(type(path), 'read_text', unexpected_read)
+    hints = OrderHints(path, tmp_path)
+    assert hints.entries == {}
+    assert not hints.writable
+    hints.save()
+    assert not path.exists()

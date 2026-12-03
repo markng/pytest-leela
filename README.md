@@ -53,25 +53,78 @@ are listed separately. Each completed mutant also gets a verdict and wall time c
 the whole runner call, including any control and confirmation runs. Leela lists up to five
 slowest completed mutants at the end.
 
-`--leela-fast-first` is an experimental ordering option, off by default—not a
-guaranteed speedup. It runs the cheapest covering file blocks first within adjacent
-sibling files, using the sum of the selected tests' measured durations. It also
+`--leela-optimize-order` is an experimental ordering option, off by default—not a
+guaranteed speedup. On a cold cache it runs the cheapest covering file blocks first
+within adjacent sibling files, using the sum of the selected tests' measured durations. It also
 sorts tests by duration within each contiguous collector group. File blocks never
 cross directory/package transitions, split files, or files containing selected
 parametrized tests. Parametrized items themselves stay put. Ties preserve
 collection order and unmeasured tests or files sort last within their group. Leave
-fast-first off if your suite depends on an order set by another collection hook.
+optimize-order off if your suite depends on an order set by another collection hook.
 
-Fast-first does not run a clean check to verify a call-phase kill after
+On warm runs, the last fresh call-phase killing test for that exact mutation runs
+first **once**, only if it is still in the current coverage selection. It must
+execute and fail again to kill the mutant; a hint never skips tests or reuses a
+verdict. If it survives, the remaining tests run in the same timing order as a
+cold run, without repeating the hinted test. A missing/unselected hint is cold.
+This promotion can cross the cold ordering's fixture boundaries, so warm runs
+also require order-independent tests. The baseline and ordinary tests are not
+reordered. Existing first-failure short-circuiting is unchanged.
+
+Hints use a versioned SHA-256 identity over the checkout-relative file, whole-file
+AST (including coordinates), mutation point structure and replacement. They do
+not use integer mutant IDs or absolute checkout paths. Code changes conservatively
+invalidate that file's hints; unrelated enumeration changes do not. Only a fresh
+call-phase failure can become a hint—not timeouts, runner errors, or inconclusive
+setup/teardown/import/collection failures and their controls. No extra clean
+control is added. Hints contain test node IDs, not verdicts.
+
+The bounded cache is `.pytest_cache/d/leela/order-v1.json` under pytest's root
+(or the equivalent under a configured `cache_dir`). `.pytest_cache/` is gitignored;
+for a custom cache directory, gitignore that directory too. At most 2,048 hints
+and 1 MiB are retained; oldest entries are discarded. Writes use same-directory
+atomic replacement. Concurrent writers are last-writer-wins: lost hints only
+lose optimization, and readers see complete snapshots. Missing, invalid,
+unsupported-version, or unwritable caches behave cold. Disabling the option
+never reads or writes hints; `-p no:cacheprovider` keeps timing-only ordering.
+Delete the hint file to reset it. There is no old-flag alias.
+
+Optimize-order does not run a clean check to verify a call-phase kill after
 reordering. **Use it only if you have verified that the selected tests are
 order-independent.** For example, if a fast test expects a slower test to
-prepare shared state, fast-first may run it first. That test can fail even
+prepare shared state, optimize-order may run it first. That test can fail even
 without the mutation, so Leela can report a false kill and inflate the score.
-Rerun without `--leela-fast-first` to compare with the original ordering.
+Rerun without `--leela-optimize-order` to compare with the original ordering.
 
 The option does not change which tests are selected, the baseline order, or
 the timeout calculation. Leela still uses clean controls for inconclusive
 setup, teardown, collection, and import failures.
+
+
+### Optional CI hint restore/save
+
+No defaults or workflows need changing. To opt in on **GitHub Actions**, restore
+and save only the gitignored hint directory around your existing test step:
+
+```yaml
+- uses: actions/cache@v4
+  with:
+    path: .pytest_cache/d/leela/
+    key: ${{ runner.os }}-leela-order-v1-${{ github.sha }}
+    restore-keys: |
+      ${{ runner.os }}-leela-order-v1-
+- run: python -m pytest --leela --target src/your_package --leela-optimize-order
+```
+
+The cache action restores before the test step and saves at job completion on a
+cache miss. For **Forgejo Actions**, use the same path/key/restore/save pattern
+with `uses: https://github.com/actions/cache@v4` (or your runner's supported mirror)
+on a runner with a configured Actions cache service; `github.sha` is the
+compatibility context. Keep your existing checkout/setup/install steps on both
+runners. Cache keys should be repository/trust scoped, not shared across untrusted
+repositories. If your runner has no cache service, leave it out: runs remain cold
+and correct. A restored hint is still only ordering advice, never a saved verdict.
+
 
 To tune a mixed unit/integration suite, write a fresh `--leela-jsonl results.jsonl`
 report. Choose a soft wall-time budget appropriate for your project and look for
@@ -126,7 +179,7 @@ pytest --leela --diff main --max-cores 4 --max-memory 4096
 pytest --leela --leela-html report.html
 ```
 
-The report header shows the same fast-first ordering label as the terminal summary.
+The report header shows the same optimize-order ordering label as the terminal summary.
 The report shows both the inner attempt's elapsed time (`time_seconds`) and the full
 runner wall time (`wall_time_seconds`) for each mutant. The latter includes any
 control and confirmation runs and matches the JSON Lines measurement when both
@@ -182,7 +235,7 @@ effective Leela config, pytest config, platform and dependency versions. It does
 not check all external state (e.g. data files, environment variables, native
 libraries or installed package contents); those must be equivalent separately.
 Checksums detect accidental changes, not untrusted inputs. This is not a
-distributed runner or a speed guarantee. Diff, fast-first, HTML, benchmark and
+distributed runner or a speed guarantee. Diff, optimize-order, HTML, benchmark and
 xdist modes cannot be combined with sharding.
 
 **Benchmark optimization layers:**

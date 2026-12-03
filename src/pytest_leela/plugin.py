@@ -63,11 +63,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--leela", action="store_true", default=False, help="Enable mutation testing"
     )
     group.addoption(
-        "--leela-fast-first",
+        "--leela-optimize-order",
         action="store_true",
         default=False,
         help=(
-            "Experimental: order covering files and tests by timing without checking reordered kills; "
+            "Experimental: order covering tests by last killing test, then timing; "
             "caller must ensure order-independent tests"
         ),
     )
@@ -122,10 +122,10 @@ def _shard_options(config: pytest.Config) -> Shard | None:
     if write is None and read is None and part is None and count_for_plan is None:
         return None
     if any(config.getoption(k, default=None) for k in (
-        "skill", "diff", "leela_fast_first", "leela_benchmark", "leela_html",
+        "skill", "diff", "leela_optimize_order", "leela_benchmark", "leela_html",
         "collectonly", "setuponly", "setupplan", "numprocesses",
     )) or config.getoption("dist", default="no") != "no":
-        raise pytest.UsageError("Leela sharding needs a serial ordinary run without diff, fast-first, benchmark or HTML")
+        raise pytest.UsageError("Leela sharding needs a serial ordinary run without diff, optimize-order, benchmark or HTML")
     if write is not None and read is None and part is None and count_for_plan is not None and count_for_plan > 0:
         if config.getoption("leela_jsonl", default=None) is not None:
             raise pytest.UsageError("--leela-write-plan does not emit mutant events")
@@ -347,12 +347,12 @@ class LeelaPlugin:
             else:
                 print(report)
 
-        fast_first = self.config.getoption("leela_fast_first", default=False)
+        optimize_order = self.config.getoption("leela_optimize_order", default=False)
         ordering = (
-            "Fast-first ordering: on (experimental; caller must ensure order-independent tests; "
+            "Optimize-order ordering: on (experimental; caller must ensure order-independent tests; "
             "order dependence can inflate the score)"
-            if fast_first
-            else "Fast-first ordering: off (default; --leela-fast-first is experimental)"
+            if optimize_order
+            else "Optimize-order ordering: off (default; --leela-optimize-order is experimental)"
         )
         zero_concurrency = f"\n{self._concurrency_summary(False, limits.max_cores)}\n{ordering}\n"
 
@@ -423,6 +423,15 @@ class LeelaPlugin:
                     return
                 html_path = self.config.getoption("leela_html", default=None)
                 engine = Engine(enabled_categories=enabled_categories)
+                order_hints = None
+                if optimize_order and getattr(self.config, "cache", None) is not None:
+                    from pytest_leela.order_hints import OrderHints
+
+                    try:
+                        hint_path = self.config.cache.mkdir("leela") / "order-v1.json"
+                        order_hints = OrderHints(hint_path, self.config.rootpath)
+                    except OSError:
+                        pass
                 write_progress("finding runnable mutants", leading_newline=True)
                 with self._outer_django_db_unblocked():
                     result = engine.run(
@@ -433,7 +442,8 @@ class LeelaPlugin:
                         pre_coverage_map=pre_coverage_map,
                         on_progress=report_progress,
                         on_mutant_timing=report_timing,
-                        fast_first=fast_first,
+                        optimize_order=optimize_order,
+                        order_hints=order_hints,
                         shard=self._shard,
                     )
                 if events is not None and html_path is not None:
