@@ -67,7 +67,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store_true",
         default=False,
         help=(
-            "Experimental: order covering tests by timing without checking reordered kills; "
+            "Experimental: order covering files and tests by timing without checking reordered kills; "
             "caller must ensure order-independent tests"
         ),
     )

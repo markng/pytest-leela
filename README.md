@@ -54,10 +54,13 @@ the whole runner call, including any control and confirmation runs. Leela lists 
 slowest completed mutants at the end.
 
 `--leela-fast-first` is an experimental ordering option, off by default—not a
-guaranteed speedup. It orders measured covering tests by duration within contiguous
-collection groups and leaves parametrized items in place. Ties stay stable, and
-unmeasured tests go last within each group. It can override the order set by other
-collection hooks within a group; leave it off if your suite depends on that order.
+guaranteed speedup. It runs the cheapest covering file blocks first within adjacent
+sibling files, using the sum of the selected tests' measured durations. It also
+sorts tests by duration within each contiguous collector group. File blocks never
+cross directory/package transitions, split files, or files containing selected
+parametrized tests. Parametrized items themselves stay put. Ties preserve
+collection order and unmeasured tests or files sort last within their group. Leave
+fast-first off if your suite depends on an order set by another collection hook.
 
 Fast-first does not run a clean check to verify a call-phase kill after
 reordering. **Use it only if you have verified that the selected tests are
@@ -69,6 +72,13 @@ Rerun without `--leela-fast-first` to compare with the original ordering.
 The option does not change which tests are selected, the baseline order, or
 the timeout calculation. Leela still uses clean controls for inconclusive
 setup, teardown, collection, and import failures.
+
+To tune a mixed unit/integration suite, write a fresh `--leela-jsonl results.jsonl`
+report. Choose a soft wall-time budget appropriate for your project and look for
+killed mutants whose `wall_time_seconds` exceeds it. Use the file and line to
+add a cheap covering test that kills the same mutation, then compare the reports
+with all integration tests still selected. A budget overrun is a profiling
+signal, not a verdict. Surviving mutants may still need every covering test.
 
 When no `--target` is given, pytest-leela auto-discovers source files:
 

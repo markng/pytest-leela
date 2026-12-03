@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import types
+from collections import Counter
 from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
 from itertools import groupby
@@ -480,12 +481,50 @@ class _FastFirst:
         def group(item: pytest.Item) -> int:
             return id(item) if getattr(item, "callspec", None) is not None else id(item.parent)
 
-        ordered = [
+        within_files = [
             item
             for _, batch in groupby(items, key=group)
             for item in sorted(batch, key=duration)
         ]
-        items[:] = ordered
+        items[:] = _fastest_file_blocks(within_files, duration)
+
+
+def _module_for_item(item: pytest.Item) -> pytest.Module | None:
+    parent = item.parent
+    while parent is not None:
+        if isinstance(parent, pytest.Module):
+            return parent
+        parent = getattr(parent, "parent", None)
+    return None
+
+
+def _fastest_file_blocks(
+    items: list[pytest.Item], duration: Callable[[pytest.Item], float]
+) -> list[pytest.Item]:
+    blocks = [(module, list(batch)) for module, batch in groupby(items, key=_module_for_item)]
+    # Repeated files were not originally contiguous. Don't collapse or cross
+    # those transitions, even if a plugin collected the same path twice.
+    occurrences = Counter(module.path for module, _ in blocks if module is not None)
+
+    def region(block: tuple[pytest.Module | None, list[pytest.Item]]) -> object:
+        module, batch = block
+        if (
+            module is None
+            or occurrences[module.path] != 1
+            or any(getattr(item, "callspec", None) is not None for item in batch)
+        ):
+            return id(batch)
+        # Move complete sibling file blocks, never across directory/package
+        # transitions or across a file participating in fixture parametrization.
+        return module.parent
+
+    return [
+        item
+        for _, neighboring in groupby(blocks, key=region)
+        for _, batch in sorted(neighboring, key=lambda block: sum(map(duration, block[1])))
+        for item in batch
+    ]
+
 
 
 class InnerSession:

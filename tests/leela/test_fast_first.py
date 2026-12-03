@@ -197,3 +197,82 @@ def test_fast_first_summary_once_without_changing_outer_order(pytester, enabled)
     report = (pytester.path / 'report.html').read_text(encoding='utf-8')
     assert report.count(f'<span id="fast-first-ordering">{label}</span>') == 1
     assert output.index('test_calc.py::test_first PASSED') < output.index('test_calc.py::test_second PASSED')
+
+
+def test_fast_first_moves_whole_files_within_package_fixture_boundaries(pytester):
+    (pytester.path / 'pkg_a').mkdir()
+    (pytester.path / 'pkg_b').mkdir()
+    for package in ('pkg_a', 'pkg_b'):
+        (pytester.path / package / '__init__.py').touch()
+        (pytester.path / package / 'conftest.py').write_text("""
+import pytest
+from pathlib import Path
+
+@pytest.fixture(scope='package', autouse=True)
+def package_setup():
+    with Path('packages.txt').open('a') as log:
+        log.write(Path(__file__).parent.name + '\\n')
+""")
+        for name in ('test_a', 'test_b'):
+            (pytester.path / package / f'{name}.py').write_text(
+                'def test_one(): pass\ndef test_two(): pass\n'
+            )
+    pytester.makeconftest("""
+        import pytest
+        from pathlib import Path
+        from pytest_leela.runner import _FastFirst
+
+        times = {
+            f'{package}/{name}.py::test_{test}': duration
+            for package, name, first, second in [
+                ('pkg_a', 'test_a', 11, 1), ('pkg_a', 'test_b', 3, 2),
+                ('pkg_b', 'test_a', 1, 0), ('pkg_b', 'test_b', 1, 0),
+            ]
+            for test, duration in [('one', first), ('two', second)]
+        }
+        pytest_collection_modifyitems = _FastFirst(times).pytest_collection_modifyitems
+
+    """)
+    result = pytester.runpytest_subprocess('-v', '-p', 'no:cacheprovider')
+    result.assert_outcomes(passed=8)
+    output = result.stdout.str()
+    order = ('pkg_a/test_b', 'pkg_a/test_a', 'pkg_b/test_a', 'pkg_b/test_b')
+    expected = [f'{module}.py::test_{name} PASSED'
+                for module in order for name in ('two', 'one')]
+    assert [output.index(name) for name in expected] == sorted(output.index(name) for name in expected)
+    assert (pytester.path / 'packages.txt').read_text().splitlines() == ['pkg_a', 'pkg_b']
+
+
+@pytest.mark.parametrize('split_module', [False, True])
+def test_fast_first_does_not_move_files_across_fixture_barriers(pytester, split_module):
+    if split_module:
+        pytester.makepyfile(test_b='def test_one(): pass\ndef test_two(): pass')
+    else:
+        pytester.makepyfile(test_b="""
+            import pytest
+
+            @pytest.fixture(scope='module', params=[1, 2])
+            def value(request):
+                return request.param
+
+            def test_one(value): pass
+            def test_two(value): pass
+        """)
+    pytester.makepyfile(test_a='def test_one(): pass', test_c='def test_one(): pass')
+    pytester.makeconftest("""
+        import pytest
+        from pytest_leela.runner import _FastFirst
+
+        @pytest.hookimpl(tryfirst=True)
+        def pytest_collection_modifyitems(items):
+            if SPLIT:
+                items[:] = [items[i] for i in (1, 0, 2, 3)]
+            before = list(items)
+            times = {item.nodeid: 10 - i for i, item in enumerate(items)}
+            hook = _FastFirst(times).pytest_collection_modifyitems(items)
+            next(hook)
+            next(hook, None)
+            assert items == before
+    """.replace('SPLIT', repr(split_module)))
+    result = pytester.runpytest_subprocess('-v', '-p', 'no:cacheprovider')
+    result.assert_outcomes(passed=4 if split_module else 6)

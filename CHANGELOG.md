@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fast-first tries cheaper covering files first within fixture-safe sibling
+  groups, then cheaper tests within their existing collector groups.
+
 - `--leela-fast-first` no longer runs an additional clean check for call-phase
   kills after reordering. Callers must ensure their selected tests are
   order-independent: order-dependent failures can inflate the mutation score.
