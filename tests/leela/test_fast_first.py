@@ -276,3 +276,69 @@ def test_fast_first_does_not_move_files_across_fixture_barriers(pytester, split_
     """.replace('SPLIT', repr(split_module)))
     result = pytester.runpytest_subprocess('-v', '-p', 'no:cacheprovider')
     result.assert_outcomes(passed=4 if split_module else 6)
+
+
+def test_fast_first_reorders_real_file_collectors_inside_the_mutant(pytester):
+    # Run the ordering hook in this process: a subprocess otherwise imports
+    # the unchanged runner and cannot distinguish live ordering mutants.
+    for package in ("pkg_a", "pkg_b"):
+        (pytester.path / package).mkdir()
+        (pytester.path / package / "__init__.py").touch()
+    (pytester.path / "pkg_a/test_slow.py").write_text(
+        "class TestGroup:\n    def test_case(self): pass\n"
+    )
+    (pytester.path / "pkg_a/test_fast.py").write_text("def test_case(): pass\n")
+    (pytester.path / "pkg_b/test_faster.py").write_text("def test_case(): pass\n")
+    items, _ = pytester.inline_genitems(
+        "pkg_a/test_slow.py", "pkg_a/test_fast.py", "pkg_b/test_faster.py"
+    )
+    original = [item.nodeid for item in items]
+    assert original == [
+        "pkg_a/test_slow.py::TestGroup::test_case",
+        "pkg_a/test_fast.py::test_case",
+        "pkg_b/test_faster.py::test_case",
+    ]
+    times = dict(zip(original, (30, 10, 1), strict=True))
+    hook = _FastFirst(times).pytest_collection_modifyitems(items)
+    next(hook)
+    next(hook, None)
+    assert [item.nodeid for item in items] == [original[1], original[0], original[2]]
+
+
+def test_fast_first_keeps_distinct_adjacent_file_barriers_inside_the_mutant(pytester):
+    pytester.makepyfile(
+        test_left="def test_left(): pass",
+        test_right="def test_right(): pass",
+        test_split="def test_a(): pass\ndef test_b(): pass",
+        test_param="""
+            import pytest
+
+            @pytest.fixture(scope="module", params=[1, 2])
+            def fixture(request):
+                return request.param
+
+            def test_parameter(fixture): pass
+        """,
+    )
+    collected, _ = pytester.inline_genitems(
+        "test_left.py", "test_param.py", "test_split.py", "test_right.py"
+    )
+    by_id = {item.nodeid: item for item in collected}
+    # A custom collector need not have a Python-module ancestor (e.g. a
+    # different plugin collecting its own items).
+    custom = SimpleNamespace(nodeid="custom.item", parent=object())
+    items = [
+        by_id["test_left.py::test_left"],
+        by_id["test_param.py::test_parameter[1]"],
+        by_id["test_param.py::test_parameter[2]"],
+        custom,
+        by_id["test_split.py::test_a"],
+        by_id["test_right.py::test_right"],
+        by_id["test_split.py::test_b"],
+    ]
+    before = items.copy()
+    times = {item.nodeid: duration for item, duration in zip(items, (40, 100, 50, 30, 20, 10, 1), strict=True)}
+    hook = _FastFirst(times).pytest_collection_modifyitems(items)
+    next(hook)
+    next(hook, None)
+    assert items == before
