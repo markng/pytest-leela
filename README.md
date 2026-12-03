@@ -161,6 +161,12 @@ that fail mutation policy, and 2 for invalid or incomplete evidence. Do not use
 worker exit codes alone as proof of completion. Source locations can repeat;
 `file_path` is local to each worker.
 
+An individual mutant reaching Leela's per-mutant timeout counts as killed. A
+whole shard worker stopping, timing out, or failing to produce a completion
+receipt instead leaves incomplete evidence, not a killed result. The merger
+returns exit 2 for incomplete evidence; rerun that shard against the same
+original plan and collect both its JSONL file and `.receipt.json` sidecar.
+
 Use a regular checkout without symlinked project directories and with its Python
 environment outside the checkout. The fingerprint includes local `.py` files,
 effective Leela config, pytest config, platform and dependency versions. It does
