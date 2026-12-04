@@ -337,3 +337,157 @@ def test_same_file_edit_preserves_unrelated_cached_killer(tmp_path):
         assert warmed.get(reloaded, ["test_calc.py::test_add"]) == "test_calc.py::test_add"
         assert warmed.get(mutation_fingerprint(new, edited, tmp_path), ["test_calc.py::test_add"]) is None
         assert warmed.get(reloaded, ["test_calc.py::test_multiply"]) is None
+
+
+def test_class_body_mutation_uses_conservative_file_key(tmp_path):
+    source = "class Box:\n    value = 1 + 2\n"
+
+    def key(text):
+        point = next(p for p in find_mutation_points(text, str(tmp_path/"calc.py"), "calc")
+                     if p.original_op == "Add")
+        return mutation_fingerprint(Mutant(point, "Sub", 0), text, tmp_path)
+
+    assert key(source) != key(source + "\ndef unrelated():\n    return 0\n")
+
+
+def test_duplicate_nested_method_name_uses_file_key(tmp_path):
+    source = """class Box:
+    if thing:
+        def calc(self, x):
+            return x + 1
+    else:
+        def calc(self, x):
+            return x - 1
+"""
+    path = str(tmp_path / "calc.py")
+
+    def key(text):
+        point = next(p for p in find_mutation_points(text, path, "calc")
+                     if p.original_op == "Add")
+        return mutation_fingerprint(Mutant(point, "Sub", 0), text, tmp_path)
+
+    assert key(source) != key(source + "\ndef unrelated():\n    return 0\n")
+
+
+@pytest.mark.parametrize(("key", "test", "accepted"), [
+    pytest.param("a" * 63, "test.py::test_a", False, id="short-hex-key"),
+    pytest.param("a" * 65, "test.py::test_a", False, id="long-hex-key"),
+    pytest.param("g" * 64, "test.py::test_a", False, id="nonhex-key"),
+    pytest.param("a" * 64, "", False, id="empty-nodeid"),
+    pytest.param("a" * 64, "x" * 4096, True, id="longest-nodeid"),
+    pytest.param("a" * 64, "x" * 4097, False, id="overlong-nodeid"),
+])
+def test_cache_read_validates_key_and_nodeid_boundaries(tmp_path, key, test, accepted):
+    path = tmp_path / "hints.json"
+    path.write_text(json.dumps({"version": 2, "hints": {key: test}}))
+    hints = OrderHints(path, tmp_path)
+    assert hints.entries == ({key: test} if accepted else {})
+
+
+def test_cache_reads_exactly_2048_entries(tmp_path):
+    path = tmp_path / "hints.json"
+    entries = {f"{i:064x}": f"test_x.py::test_{i}" for i in range(2048)}
+    path.write_text(json.dumps({"version": 2, "hints": entries}))
+    assert OrderHints(path, tmp_path).entries == entries
+
+
+def test_record_requires_writable_cache_and_a_key(tmp_path, monkeypatch):
+    path = tmp_path / "hints.json"
+    writable = OrderHints(path, tmp_path)
+    writable.record(None, "test.py::test_a")
+    assert writable.entries == {}
+
+    def read_only(*args, **kwargs):
+        raise OSError("read-only fixture")
+
+    monkeypatch.setattr("pytest_leela.order_hints.tempfile.NamedTemporaryFile", read_only)
+    cold = OrderHints(path, tmp_path)
+    assert not cold.writable
+    cold.record("a" * 64, "test.py::test_a")
+    assert cold.entries == {}
+
+
+def test_record_retains_exact_maximum_and_drops_empty_ids(tmp_path):
+    hints = OrderHints(tmp_path / "hints.json", tmp_path)
+    key, nodeid = "a" * 64, "x" * 4096
+    hints.record(key, nodeid)
+    assert hints.get(key, [nodeid]) == nodeid
+    hints.record(key, "")
+    assert hints.entries == {}
+
+
+def test_save_keeps_exact_byte_boundary_and_evicts_older_hint(tmp_path, monkeypatch):
+    path = tmp_path / "hints.json"
+    old, new = "a" * 64, "b" * 64
+    first, second = "test.py::test_old", "test.py::test_new"
+    hints = OrderHints(path, tmp_path)
+    hints.record(old, first)
+    hints.record(new, second)
+    expected = {"version": 2, "hints": {new: second}}
+    size = len(json.dumps(expected).encode())
+    monkeypatch.setattr("pytest_leela.order_hints.MAX_BYTES", size)
+
+    hints.save()
+
+    assert path.stat().st_size == size
+    assert json.loads(path.read_text()) == expected
+    assert OrderHints(path, tmp_path).get(new, [second]) == second
+
+
+@pytest.mark.parametrize(("enabled", "has_cache"), [
+    pytest.param(True, False, id="ordering-without-cache"),
+    pytest.param(False, True, id="disabled-ordering-with-cache"),
+])
+def test_engine_does_not_save_cache_unless_enabled_and_present(tmp_path, monkeypatch,
+                                                               enabled, has_cache):
+    from pytest_leela.engine import Engine
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    target = tmp_path / "calc.py"
+    target.write_text(SOURCE)
+    (tmp_path / "test_calc.py").write_text("from calc import add\ndef test_add():\n    assert add(1, 2) == 3\n")
+    cache = MagicMock(spec=OrderHints) if has_cache else None
+
+    result = Engine().run([str(target)], str(tmp_path), optimize_order=enabled, order_hints=cache)
+
+    assert result.mutants_tested > 0
+    if cache is not None:
+        cache.save.assert_not_called()
+
+
+@pytest.mark.parametrize(("enabled", "has_cache"), [
+    pytest.param(True, False, id="ordering-with-cache-provider-disabled"),
+    pytest.param(False, True, id="ordering-disabled-with-cache-provider"),
+    pytest.param(True, True, id="ordering-and-cache-provider-enabled"),
+])
+def test_cli_creates_hints_only_with_opt_in_and_cache(tmp_path, monkeypatch, enabled, has_cache):
+    from pytest_leela.plugin import LeelaPlugin
+
+    config = MagicMock(rootpath=tmp_path)
+    config.getoption.side_effect = lambda key, default=None: {
+        "leela_optimize_order": enabled,
+    }.get(key, default)
+    config.cache = MagicMock() if has_cache else None
+    if has_cache:
+        config.cache.mkdir.return_value = tmp_path
+    session = MagicMock(config=config)
+    target = tmp_path / "calc.py"
+    target.write_text(SOURCE)
+    monkeypatch.setattr(LeelaPlugin, "_resolve_target_files", lambda *a, **k: [str(target)])
+    engine = MagicMock()
+    engine.return_value.run.return_value = MagicMock(survived=[], errors=[])
+    monkeypatch.setattr("pytest_leela.plugin.Engine", engine)
+    monkeypatch.setattr("pytest_leela.plugin.format_terminal_report", lambda *a, **k: "report")
+
+    LeelaPlugin(config).pytest_sessionfinish(session, exitstatus=0)
+
+    engine.return_value.run.assert_called_once()
+    hints = engine.return_value.run.call_args.kwargs["order_hints"]
+    assert isinstance(hints, OrderHints) if enabled and has_cache else hints is None
+    if has_cache:
+        if enabled:
+            config.cache.mkdir.assert_called_once_with("leela")
+        else:
+            config.cache.mkdir.assert_not_called()
