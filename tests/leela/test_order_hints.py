@@ -437,23 +437,21 @@ def test_save_keeps_exact_byte_boundary_and_evicts_older_hint(tmp_path, monkeypa
 @pytest.mark.parametrize(("enabled", "has_cache"), [
     pytest.param(True, False, id="ordering-without-cache"),
     pytest.param(False, True, id="disabled-ordering-with-cache"),
+    pytest.param(True, True, id="ordering-with-cache"),
 ])
-def test_engine_does_not_save_cache_unless_enabled_and_present(tmp_path, monkeypatch,
-                                                               enabled, has_cache):
+def test_engine_saves_cache_only_when_enabled_and_present(enabled, has_cache):
     from pytest_leela.engine import Engine
 
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.syspath_prepend(str(tmp_path))
-    (tmp_path / "pytest.ini").write_text("[pytest]\n")
-    target = tmp_path / "calc.py"
-    target.write_text(SOURCE)
-    (tmp_path / "test_calc.py").write_text("from calc import add\ndef test_add():\n    assert add(1, 2) == 3\n")
     cache = MagicMock(spec=OrderHints) if has_cache else None
 
-    result = Engine().run([str(target)], str(tmp_path), optimize_order=enabled, order_hints=cache)
+    # This exercises finalization without nested pytest sessions, which can
+    # reload the engine under a different import hook during the self-check.
+    result = Engine(use_coverage=False).run([], optimize_order=enabled, order_hints=cache)
 
-    assert result.mutants_tested > 0
-    if cache is not None:
+    assert result.mutants_tested == 0
+    if has_cache and enabled:
+        cache.save.assert_called_once_with()
+    elif has_cache:
         cache.save.assert_not_called()
 
 
