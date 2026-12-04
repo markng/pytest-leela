@@ -67,8 +67,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store_true",
         default=False,
         help=(
-            "Experimental: order covering tests by last killing test, then timing; "
-            "caller must ensure order-independent tests"
+            "Opt in: try the cached killing test first when available, then use timing. "
+            "Requires order-independent tests."
         ),
     )
     group.addoption(
@@ -349,10 +349,10 @@ class LeelaPlugin:
 
         optimize_order = self.config.getoption("leela_optimize_order", default=False)
         ordering = (
-            "Optimize-order ordering: on (experimental; caller must ensure order-independent tests; "
-            "order dependence can inflate the score)"
+            "Mutation test order: optimized (cached killer first when available, then timing; "
+            "requires order-independent tests)"
             if optimize_order
-            else "Optimize-order ordering: off (default; --leela-optimize-order is experimental)"
+            else "Mutation test order: standard (optimization off; enable with --leela-optimize-order)"
         )
         zero_concurrency = f"\n{self._concurrency_summary(False, limits.max_cores)}\n{ordering}\n"
 

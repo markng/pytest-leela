@@ -6,6 +6,8 @@
   Try the last fresh call-phase killing test for the same stable mutation first,
   if still selected, then retain timing ordering. Persist bounded advisory hints
   in the checkout's pytest cache; never cache verdicts or skip execution.
+  The terminal and HTML reports say whether optimization was enabled. Existing
+  v1 hints are not reused; seed v2 before measuring a warm run.
 
 - Optimize-order tries cheaper covering files first within fixture-safe sibling
   groups, then cheaper tests within their existing collector groups.

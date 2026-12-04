@@ -89,7 +89,8 @@ atomic replacement. Concurrent writers are last-writer-wins: lost hints only
 lose optimization, and readers see complete snapshots. Missing, invalid,
 unsupported-version, or unwritable caches behave cold. Disabling the option
 never reads or writes hints; `-p no:cacheprovider` keeps timing-only ordering.
-Delete the hint file to reset it. There is no old-flag alias.
+Delete the hint file to reset it. Older v1 hints are not used; the first
+run with v2 starts cold and can seed a new cache. There is no old-flag alias.
 
 Optimize-order does not run a clean check to verify a call-phase kill after
 reordering. **Use it only if you have verified that the selected tests are
@@ -103,23 +104,30 @@ the timeout calculation. Leela still uses clean controls for inconclusive
 setup, teardown, collection, and import failures.
 
 
-### Optional CI hint restore/save
+### Save and restore ordering hints in CI
 
-No defaults or workflows need changing. To opt in on **GitHub Actions**, restore
-and save only the gitignored hint directory around your existing test step:
+For warm runs on **GitHub Actions**, restore and save the gitignored v2 hint
+file around the test step. Run with the same Leela version and test environment
+when you compare timings:
 
 ```yaml
 - uses: actions/cache@v4
   with:
-    path: .pytest_cache/d/leela/
+    path: .pytest_cache/d/leela/order-v2.json
     key: ${{ runner.os }}-leela-order-v2-${{ github.sha }}
     restore-keys: |
       ${{ runner.os }}-leela-order-v2-
 - run: python -m pytest --leela --target src/your_package --leela-optimize-order
 ```
 
-The cache action restores before the test step and saves at job completion on a
-cache miss. For **Forgejo Actions**, use the same path/key/restore/save pattern
+The cache action restores before the test step and saves after a successful job
+on a miss. A cache first saved by a pull-request workflow can be reused by
+reruns of that PR, but not by the base branch or other PRs. To share a warm
+cache across PRs, seed it on the trusted default branch. Check that a fresh
+runner actually restores the v2 file before counting on a warm-run speedup.
+See [GitHub’s cache scope rules](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
+
+For **Forgejo Actions**, use the same path/key/restore/save pattern
 with `uses: https://github.com/actions/cache@v4` (or your runner's supported mirror)
 on a runner with a configured Actions cache service; `github.sha` is the
 compatibility context. Keep your existing checkout/setup/install steps on both
@@ -181,7 +189,9 @@ pytest --leela --diff main --max-cores 4 --max-memory 4096
 pytest --leela --leela-html report.html
 ```
 
-The report header shows the same optimize-order ordering label as the terminal summary.
+The HTML report and terminal summary both show **Mutation test order**.
+**Standard** means optimization is off. **Optimized** means
+`--leela-optimize-order` was enabled; a cold cache can still use timing only.
 The report shows both the inner attempt's elapsed time (`time_seconds`) and the full
 runner wall time (`wall_time_seconds`) for each mutant. The latter includes any
 control and confirmation runs and matches the JSON Lines measurement when both

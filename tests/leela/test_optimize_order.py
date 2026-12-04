@@ -198,12 +198,13 @@ def test_optimize_order_summary_once_without_changing_outer_order(pytester, enab
     assert result.ret == pytest.ExitCode.OK
     result.assert_outcomes(passed=2)
     output = result.stdout.str()
-    assert output.count('Optimize-order ordering:') == 1
+    assert output.count('Mutation test order:') == 1
     expected = (
-        'on (experimental; caller must ensure order-independent tests; order dependence can inflate the score)' if enabled
-        else 'off (default; --leela-optimize-order is experimental)'
+        'optimized (cached killer first when available, then timing; requires order-independent tests)'
+        if enabled
+        else 'standard (optimization off; enable with --leela-optimize-order)'
     )
-    label = f'Optimize-order ordering: {expected}'
+    label = f'Mutation test order: {expected}'
     assert label in output
     report = (pytester.path / 'report.html').read_text(encoding='utf-8')
     assert report.count(f'<span id="optimize-order-ordering">{label}</span>') == 1
