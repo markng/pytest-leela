@@ -215,6 +215,11 @@ existing run-local integer ID), `file_path` (absolute), `module_name`, `lineno`
 (one-based), `col_offset` (zero-based UTF-8 byte offset), `original_op`,
 `replacement_op`, `verdict` (`killed`, `survived`, or `error`), and
 `wall_time_seconds` (the full runner call, including any control and confirmation).
+Timed-out rows also contain `"timed_out": true`. If the runner recorded a
+call-phase failure during the same attempt, its first test node ID is
+available as `observed_call_failure`. This field does not establish timing
+relative to the deadline. Neither key changes scores, verdicts, or
+shard-summary counts.
 The file is not a success marker: check pytest's exit status. A sink error aborts
 mutation testing with a diagnostic and a nonzero exit; the file may be incomplete.
 

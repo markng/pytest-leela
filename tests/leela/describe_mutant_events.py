@@ -381,7 +381,23 @@ def describe_mutant_events():
             with mutant_events.open_mutant_events("events") as opened:
                 assert opened is stream
 
-    @pytest.mark.parametrize("verdict", ["survived", "error"])
+    @pytest.mark.parametrize("failure", [None, "sample.py::test_formula"])
+    def it_adds_timeout_evidence_without_changing_the_verdict(tmp_path, failure):
+        path = tmp_path / "events"
+        point = MutationPoint("sample.py", "sample", 2, 8, "BinOp", "Add", None)
+        timing = MutantTiming(Mutant(point, "Sub", 42), "killed", 0.2, True, failure)
+        with mutant_events.open_mutant_events(str(path)) as stream:
+            mutant_events.write_mutant_event(stream, timing)
+            (event,) = _read_events(path)
+        assert event["schema_version"] == 1
+        assert event["verdict"] == "killed"
+        assert event["timed_out"] is True
+        if failure is None:
+            assert "observed_call_failure" not in event
+        else:
+            assert event["observed_call_failure"] == failure
+
+    @pytest.mark.parametrize("verdict", ["survived", "error", "killed"])
     def it_preserves_verdicts_and_does_not_round_wall_time(tmp_path, verdict):
         path = tmp_path / "events"
         point = MutationPoint(
@@ -394,3 +410,5 @@ def describe_mutant_events():
         assert event["file_path"] == point.file_path
         assert event["verdict"] == verdict
         assert event["wall_time_seconds"] == timing.wall_time_seconds
+        assert "timed_out" not in event
+        assert "observed_call_failure" not in event

@@ -41,7 +41,7 @@ def open_mutant_events(path: str | None) -> Generator[TextIO | None]:
 def write_mutant_event(stream: TextIO, timing: MutantTiming) -> None:
     mutant = timing.mutant
     point = mutant.point
-    record = {
+    record: dict[str, str | int | float | bool] = {
         "schema_version": 1,
         "mutant_id": mutant.mutant_id,
         "file_path": point.file_path,
@@ -53,6 +53,10 @@ def write_mutant_event(stream: TextIO, timing: MutantTiming) -> None:
         "verdict": timing.status,
         "wall_time_seconds": timing.wall_time_seconds,
     }
+    if timing.timed_out:
+        record["timed_out"] = True
+        if timing.observed_call_failure is not None:
+            record["observed_call_failure"] = timing.observed_call_failure
     try:
         stream.write(json.dumps(record) + "\n")
         stream.flush()

@@ -564,9 +564,10 @@ def describe_Engine_mutant_timing():
             ),
             ([("crash", 2)], "error", 2, 2, None),
             ([("timeout", 5)], "killed", 5, 5, "<timeout>"),
+            ([("failure then timeout", 5)], "killed", 5, 5, "<timeout>"),
             ([("pass", 1)], "survived", 1, 1, None),
         ],
-        ids=["confirmation", "error", "timeout", "survived"],
+        ids=["confirmation", "error", "timeout", "failure-then-timeout", "survived"],
     )
     def it_times_the_complete_runner_call_without_changing_its_result(
         tmp_path, monkeypatch, steps, status, wall_seconds, inner_seconds, killing_test
@@ -602,7 +603,10 @@ def describe_Engine_mutant_timing():
                 )
             elif phase == "crash":
                 session.crash = "pytest crashed: RuntimeError: boom"
-            elif phase == "timeout":
+            elif phase in {"timeout", "failure then timeout"}:
+                if phase == "failure then timeout":
+                    session.collector.failed.append(nodeid)
+                    session.collector.total = 1
                 session.timed_out.set()
             else:
                 session.collector.passed.append(nodeid)
@@ -631,7 +635,11 @@ def describe_Engine_mutant_timing():
         assert events == [
             MutationProgress("baseline", 0, 1, 0),
             MutationProgress("mutation", 0, 1, 0, recorded.mutant),
-            MutantTiming(recorded.mutant, status, wall_seconds),
+            MutantTiming(
+                recorded.mutant, status, wall_seconds,
+                timed_out=killing_test == "<timeout>",
+                observed_call_failure=nodeid if steps[-1][0] == "failure then timeout" else None,
+            ),
             MutationProgress("done", 1, 1, 0),
         ]
 

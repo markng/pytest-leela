@@ -781,6 +781,8 @@ class InnerSession:
                 time_seconds=self.elapsed,
                 test_ids_run=[] if self.crash is not None else test_ids_run,
                 killing_tests=["<timeout>"],
+                timed_out=True,
+                observed_call_failure=collector.failed[0] if collector.failed else None,
             )
         if self.crash is not None:
             return MutantResult(

@@ -75,6 +75,8 @@ class MutantTiming:
     mutant: Mutant
     status: MutantStatus
     wall_time_seconds: float
+    timed_out: bool = False
+    observed_call_failure: str | None = None
 
 
 @dataclass
@@ -97,6 +99,9 @@ class MutantResult:
     wall_time_seconds: float | None = None
     # Fresh call-phase failure only; never a timeout or confirmed setup error.
     verified_killing_test: str | None = None
+    # Diagnostic evidence for timeout outcomes; never a fast-first hint.
+    timed_out: bool = False
+    observed_call_failure: str | None = None
 
     def __post_init__(self) -> None:
         if self.killed and self.error is not None:
