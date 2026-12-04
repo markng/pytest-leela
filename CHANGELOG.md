@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.24.1 — 2026-12-04
+
+- Preserve Django registry parent packages while clearing project modules, so
+  re-imported children keep the same parent/child module identity.
+- Stop repeated traversal of referenced-module cycles while retaining transitive
+  dependencies needed by the Django mutation baseline.
+
 ## 0.24.0 — 2026-12-04
 
 - Replace the experimental ordering flag with `--leela-optimize-order` (no alias).
