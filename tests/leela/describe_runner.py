@@ -1909,6 +1909,75 @@ def describe_django_registry_module_names():
         assert "_shop.views" in names
 
 
+    @pytest.mark.parametrize("fast", [False, True])
+    def it_preserves_package_identity_when_fixtures_reimport_pinned_children(
+        tmp_path, monkeypatch, fast
+    ):
+        files = {
+            "_pin_identity/__init__.py": "",
+            "_pin_identity/shop/__init__.py": "",
+            "_pin_identity/shop/models.py": (
+                "from _pin_identity.support.nested.helpers import Mixin\n"
+            ),
+            "_pin_identity/shop/admin.py": "class ModelAdmin: pass\n",
+            "_pin_identity/shop/views.py": "VALUE = 'original'\n",
+            "_pin_identity/support/__init__.py": "",
+            "_pin_identity/support/nested/__init__.py": "",
+            "_pin_identity/support/nested/helpers.py": "class Mixin: pass\n",
+            "_pin_identity/support/nested/views.py": "VALUE = 'original'\n",
+        }
+        for name, source in files.items():
+            path = tmp_path / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source)
+        monkeypatch.syspath_prepend(str(tmp_path))
+        monkeypatch.setattr(
+            "pytest_leela.runner._django_apps",
+            _FakeApps(True, {"_pin_identity.shop": "_pin_identity.shop.models"}),
+        )
+        try:
+            for name in files:
+                module = name.removesuffix(".py").replace("/", ".")
+                importlib.import_module(module.removesuffix(".__init__"))
+            original = {
+                name: mod for name, mod in sys.modules.items()
+                if name == "_pin_identity" or name.startswith("_pin_identity.")
+            }
+            scope = ProjectModuleScope(str(tmp_path))
+            evicted = scope.module_names()
+            views = {
+                "_pin_identity.shop.views",
+                "_pin_identity.support.nested.views",
+            }
+            assert views <= evicted
+            if fast:
+                _clear_user_modules_fast(evicted)
+            else:
+                _clear_user_modules(scope)
+
+            # A fixture imports the cached child, then accesses it via its parent.
+            for child in (
+                "_pin_identity.shop.models",
+                "_pin_identity.shop.admin",
+                "_pin_identity.support.nested.helpers",
+            ):
+                importlib.import_module(child)
+                parent, _, attr = child.rpartition(".")
+                package = importlib.import_module(parent)
+                assert getattr(package, attr, None) is original[child]
+            for name, mod in original.items():
+                if name not in views:
+                    assert importlib.import_module(name) is mod
+            for name in views:
+                path = tmp_path / (name.replace(".", "/") + ".py")
+                path.write_text("VALUE = 'mutated immediately'\n")
+                assert importlib.import_module(name).VALUE == "mutated immediately"
+        finally:
+            for name in list(sys.modules):
+                if name == "_pin_identity" or name.startswith("_pin_identity."):
+                    sys.modules.pop(name, None)
+
+
 def describe_referenced_closure():
     def _install(monkeypatch, name, **attrs):
         mod = types.ModuleType(name)
@@ -1939,14 +2008,20 @@ def describe_referenced_closure():
 
         assert pinned == {"_rc_only_root"}
 
-    def it_terminates_on_reference_cycles(monkeypatch):
+    def it_terminates_on_cycles_and_keeps_transitive_candidates(monkeypatch):
         a = _install(monkeypatch, "_rc_cycle_a")
         b = _install(monkeypatch, "_rc_cycle_b", a=a)
+        c = _install(monkeypatch, "_rc_cycle_c", a=a)
+        _install(monkeypatch, "_rc_cycle_irrelevant")
         a.b = b
+        b.c = c
 
-        pinned = _referenced_closure(frozenset({"_rc_cycle_a"}), {"_rc_cycle_b"})
+        pinned = _referenced_closure(
+            frozenset({"_rc_cycle_a", "_rc_cycle_b"}),
+            {"_rc_cycle_a", "_rc_cycle_b", "_rc_cycle_c", "_rc_cycle_irrelevant"},
+        )
 
-        assert pinned == {"_rc_cycle_a", "_rc_cycle_b"}
+        assert pinned == {"_rc_cycle_a", "_rc_cycle_b", "_rc_cycle_c"}
 
     def it_keeps_a_registry_modules_dependency_out_of_the_eviction_set(
         tmp_path, monkeypatch

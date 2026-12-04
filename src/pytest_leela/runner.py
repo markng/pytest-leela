@@ -133,7 +133,8 @@ class ProjectModuleScope:
         module they reference: re-executing them re-registers into
         process-global registries, which Django rejects, and re-importing a
         module they reference would split class identity (a kept model
-        subclassing the old copy of a re-imported mixin).
+        subclassing the old copy of a re-imported mixin). Their package
+        ancestors stay loaded too, preserving parent/child module identity.
         """
         project = {
             name
@@ -144,6 +145,13 @@ class ProjectModuleScope:
             and not name.startswith(_KEEP_PREFIXES)
         }
         pinned = _referenced_closure(_django_registry_module_names(), project)
+        # A cached child is not reattached when its evicted parent is imported
+        # again. Keep ancestors of the entire closure, but do not traverse their
+        # namespaces: package attributes also reference ordinary mutable siblings.
+        for name in tuple(pinned):
+            components = name.split(".")
+            for length in range(1, len(components)):
+                pinned.add(".".join(components[:length]))
         return frozenset(project - pinned)
 
 
@@ -155,15 +163,20 @@ def _referenced_closure(roots: frozenset[str], candidates: set[str]) -> set[str]
     """
     pinned = set(roots)
     frontier = list(roots)
+    expanded: set[str] = set()
     while frontier:
-        for value in list(vars(sys.modules[frontier.pop()]).values()):
+        module_name = frontier.pop()
+        if module_name in expanded:
+            continue
+        expanded.add(module_name)
+        for value in list(vars(sys.modules[module_name]).values()):
             dep = (
                 value.__name__
                 if isinstance(value, types.ModuleType)
                 else getattr(value, "__module__", None)
             )
             # Any object may carry a ``__module__`` attribute of any type.
-            if isinstance(dep, str) and dep in candidates and dep not in pinned:
+            if isinstance(dep, str) and dep in candidates:
                 pinned.add(dep)
                 frontier.append(dep)
     return pinned
