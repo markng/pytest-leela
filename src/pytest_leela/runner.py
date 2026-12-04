@@ -149,10 +149,9 @@ class ProjectModuleScope:
         # again. Keep ancestors of the entire closure, but do not traverse their
         # namespaces: package attributes also reference ordinary mutable siblings.
         for name in tuple(pinned):
-            parent = name.rpartition(".")[0]
-            while parent:
-                pinned.add(parent)
-                parent = parent.rpartition(".")[0]
+            components = name.split(".")
+            for length in range(1, len(components)):
+                pinned.add(".".join(components[:length]))
         return frozenset(project - pinned)
 
 
