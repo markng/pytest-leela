@@ -163,15 +163,20 @@ def _referenced_closure(roots: frozenset[str], candidates: set[str]) -> set[str]
     """
     pinned = set(roots)
     frontier = list(roots)
+    expanded: set[str] = set()
     while frontier:
-        for value in list(vars(sys.modules[frontier.pop()]).values()):
+        module_name = frontier.pop()
+        if module_name in expanded:
+            continue
+        expanded.add(module_name)
+        for value in list(vars(sys.modules[module_name]).values()):
             dep = (
                 value.__name__
                 if isinstance(value, types.ModuleType)
                 else getattr(value, "__module__", None)
             )
             # Any object may carry a ``__module__`` attribute of any type.
-            if isinstance(dep, str) and dep in candidates and dep not in pinned:
+            if isinstance(dep, str) and dep in candidates:
                 pinned.add(dep)
                 frontier.append(dep)
     return pinned

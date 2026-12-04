@@ -2008,14 +2008,20 @@ def describe_referenced_closure():
 
         assert pinned == {"_rc_only_root"}
 
-    def it_terminates_on_reference_cycles(monkeypatch):
+    def it_terminates_on_cycles_and_keeps_transitive_candidates(monkeypatch):
         a = _install(monkeypatch, "_rc_cycle_a")
         b = _install(monkeypatch, "_rc_cycle_b", a=a)
+        c = _install(monkeypatch, "_rc_cycle_c", a=a)
+        _install(monkeypatch, "_rc_cycle_irrelevant")
         a.b = b
+        b.c = c
 
-        pinned = _referenced_closure(frozenset({"_rc_cycle_a"}), {"_rc_cycle_b"})
+        pinned = _referenced_closure(
+            frozenset({"_rc_cycle_a", "_rc_cycle_b"}),
+            {"_rc_cycle_a", "_rc_cycle_b", "_rc_cycle_c", "_rc_cycle_irrelevant"},
+        )
 
-        assert pinned == {"_rc_cycle_a", "_rc_cycle_b"}
+        assert pinned == {"_rc_cycle_a", "_rc_cycle_b", "_rc_cycle_c"}
 
     def it_keeps_a_registry_modules_dependency_out_of_the_eviction_set(
         tmp_path, monkeypatch
