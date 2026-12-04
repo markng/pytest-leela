@@ -103,6 +103,15 @@ The option does not change which tests are selected, the baseline order, or
 the timeout calculation. Leela still uses clean controls for inconclusive
 setup, teardown, collection, and import failures.
 
+**Benchmark acceptance checklist:**
+
+- Use the same checkout, coverage selection, and timeout settings for both runs.
+- Compare **Standard** (optimization off) versus **Optimized** per-mutant outcomes,
+  including timeouts and errors, not just total time or mutation score. Label
+  optimized runs as cold hints or restored hints.
+- Accept a speedup only with matching outcomes; if outcomes differ, investigate
+  rather than claiming a correctness win from faster execution.
+
 
 ### Save and restore ordering hints in CI
 
