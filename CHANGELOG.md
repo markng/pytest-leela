@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.24.0 — 2026-12-04
 
 - Replace the experimental ordering flag with `--leela-optimize-order` (no alias).
   Try the last fresh call-phase killing test for the same stable mutation first,
