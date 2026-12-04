@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.24.0 — 2026-12-04
+
+- Replace the experimental ordering flag with `--leela-optimize-order` (no alias).
+  Try the last fresh call-phase killing test for the same stable mutation first,
+  if still selected, then retain timing ordering. Persist bounded advisory hints
+  in the checkout's pytest cache; never cache verdicts or skip execution.
+  The terminal and HTML reports say whether optimization was enabled. Existing
+  v1 hints are not reused; seed v2 before measuring a warm run.
+
+- Optimize-order tries cheaper covering files first within fixture-safe sibling
+  groups, then cheaper tests within their existing collector groups.
+
+- `--leela-optimize-order` no longer runs an additional clean check for call-phase
+  kills after reordering. Callers must ensure their selected tests are
+  order-independent: order-dependent failures can inflate the mutation score.
+  The default order and controls for inconclusive failures are unchanged.
+
 ## 0.23.1 — 2026-11-27
 
 - Label the serial in-process pytest dispatch model without implying that
@@ -18,8 +35,8 @@
 ## 0.22.0 — 2026-11-27
 
 - Add experimental, default-off `--leela-fast-first` ordering for covering tests.
-  Reordered call-phase kills require a clean verification run, so this option
-  is not a guaranteed speedup. The terminal summary reports its state.
+  At introduction, reordered call-phase kills required a clean verification
+  run. The terminal summary reports its state.
 
 ## 0.21.0 — 2026-11-26
 

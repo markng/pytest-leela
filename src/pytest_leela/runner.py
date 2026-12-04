@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import types
+from collections import Counter
 from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
 from itertools import groupby
@@ -460,11 +461,10 @@ class _PreferMutationFinder:
         sys.meta_path.insert(0, self.finder)
 
 
-class _FastFirst:
-    def __init__(self, test_times: dict[str, float]) -> None:
+class _OptimizeOrder:
+    def __init__(self, test_times: dict[str, float], preferred_test: str | None = None) -> None:
         self.test_times = test_times
-        # If collection did not complete, do not claim that ordering was a no-op.
-        self.changed = True
+        self.preferred_test = preferred_test
 
     @pytest.hookimpl(hookwrapper=True, tryfirst=True)
     def pytest_collection_modifyitems(
@@ -482,13 +482,56 @@ class _FastFirst:
         def group(item: pytest.Item) -> int:
             return id(item) if getattr(item, "callspec", None) is not None else id(item.parent)
 
-        ordered = [
+        within_files = [
             item
             for _, batch in groupby(items, key=group)
             for item in sorted(batch, key=duration)
         ]
-        self.changed = any(original is not new for original, new in zip(items, ordered))
-        items[:] = ordered
+        items[:] = _fastest_file_blocks(within_files, duration)
+        # Promote one selected item, leaving the timing order of the rest intact.
+        # Unlike cold timing ordering, a warm hint can cross fixture boundaries.
+        for index, item in enumerate(items):
+            if item.nodeid == self.preferred_test:
+                items.insert(0, items.pop(index))
+                break
+
+
+def _module_for_item(item: pytest.Item) -> pytest.Module | None:
+    parent = item.parent
+    while parent is not None:
+        if isinstance(parent, pytest.Module):
+            return parent
+        parent = getattr(parent, "parent", None)
+    return None
+
+
+def _fastest_file_blocks(
+    items: list[pytest.Item], duration: Callable[[pytest.Item], float]
+) -> list[pytest.Item]:
+    blocks = [(module, list(batch)) for module, batch in groupby(items, key=_module_for_item)]
+    # Repeated files were not originally contiguous. Don't collapse or cross
+    # those transitions, even if a plugin collected the same path twice.
+    occurrences = Counter(module.path for module, _ in blocks if module is not None)
+
+    def region(block: tuple[pytest.Module | None, list[pytest.Item]]) -> object:
+        module, batch = block
+        if (
+            module is None
+            or occurrences[module.path] != 1
+            or any(getattr(item, "callspec", None) is not None for item in batch)
+        ):
+            return id(batch)
+        # Move complete sibling file blocks, never across directory/package
+        # transitions or across a file participating in fixture parametrization.
+        return module.parent
+
+    return [
+        item
+        for _, neighboring in groupby(blocks, key=region)
+        for _, batch in sorted(neighboring, key=lambda block: sum(map(duration, block[1])))
+        for item in batch
+    ]
+
 
 
 class InnerSession:
@@ -509,10 +552,11 @@ class InnerSession:
         known_user_modules: frozenset[str] | None = None,
         test_times: dict[str, float] | None = None,
         exitfirst: bool = True,
-        fast_first: bool = False,
+        optimize_order: bool = False,
+        preferred_test: str | None = None,
     ) -> None:
-        self.fast_first = fast_first
-        self.fast_first_plugin: _FastFirst | None = None
+        self.optimize_order = optimize_order
+        self.preferred_test = preferred_test
         self.finder = finder
         self.test_ids = test_ids
         self.test_dir = test_dir
@@ -623,9 +667,8 @@ class InnerSession:
             plugins.append(_TimeoutPlugin(self.timed_out))
         if self.finder is not None:
             plugins.append(_PreferMutationFinder(self.finder))
-        if self.fast_first and self.test_ids and self.ordering_times:
-            self.fast_first_plugin = _FastFirst(self.ordering_times)
-            plugins.append(self.fast_first_plugin)
+        if self.optimize_order and self.test_ids and (self.ordering_times or self.preferred_test):
+            plugins.append(_OptimizeOrder(self.ordering_times or {}, self.preferred_test))
 
         # Run pytest in-process (suppress noisy output)
         try:
@@ -767,6 +810,7 @@ class InnerSession:
                 killed=True,
                 tests_run=collector.total,
                 killing_test=collector.failed[0],
+                verified_killing_test=collector.failed[0] if self.error() is None else None,
                 time_seconds=self.elapsed,
                 test_ids_run=test_ids_run,
                 killing_tests=collector.failed[:],
@@ -843,7 +887,8 @@ def run_control(
     known_user_modules: frozenset[str],
     scope: ProjectModuleScope,
     *,
-    fast_first: bool = False,
+    optimize_order: bool = False,
+    preferred_test: str | None = None,
     ordering_times: dict[str, float] | None = None,
 ) -> InnerSession:
     """Run the same test selection and ordering with no mutation applied.
@@ -859,7 +904,8 @@ def run_control(
         scope,
         known_user_modules=known_user_modules,
         exitfirst=False,
-        fast_first=fast_first,
+        optimize_order=optimize_order,
+        preferred_test=preferred_test,
     )
     # Match mutant ordering without enabling the mutant timer on the control.
     session.ordering_times = ordering_times
@@ -876,7 +922,8 @@ def run_tests_for_mutant(
     test_times: dict[str, float] | None = None,
     scope: ProjectModuleScope | None = None,
     *,
-    fast_first: bool = False,
+    optimize_order: bool = False,
+    preferred_test: str | None = None,
 ) -> MutantResult:
     """Run tests against a single mutant, return the result.
 
@@ -896,17 +943,14 @@ def run_tests_for_mutant(
         scope,
         known_user_modules=known_user_modules,
         test_times=test_times,
-        fast_first=fast_first,
+        optimize_order=optimize_order,
+        preferred_test=preferred_test,
     )
     result = session.run().result_for(mutant)
 
-    if result.status == "killed":
-        # Only skip the additional control when this feature introduced no
-        # permutation. An observed change still needs the exact-subset check.
-        ordering = session.fast_first_plugin
-        if ordering is None or not ordering.changed:
-            return result
-    elif result.status != "error" or not (result.error or "").startswith(
+    # Call failures do not need a separate clean run. Optimize-order callers
+    # are responsible for ensuring their tests are independent of order.
+    if result.status != "error" or not (result.error or "").startswith(
         "inconclusive:"
     ):
         return result
@@ -914,7 +958,8 @@ def run_tests_for_mutant(
     control_known = known_user_modules or precompute_user_modules(scope)
     control = run_control(
         test_ids, test_dir, control_known, scope,
-        fast_first=fast_first, ordering_times=test_times,
+        optimize_order=optimize_order,
+        preferred_test=preferred_test, ordering_times=test_times,
     )
     if control.error() is not None or control.failures():
         reason = control.error()
@@ -937,9 +982,6 @@ def run_tests_for_mutant(
             ),
         )
 
-    if result.status == "killed":
-        return result
-
     inconclusive = session.inconclusive_failures()
     finder2 = install_hook(target_sources, mutant, module_to_file)
     session2 = InnerSession(
@@ -949,7 +991,8 @@ def run_tests_for_mutant(
         scope,
         known_user_modules=control_known,
         test_times=test_times,
-        fast_first=fast_first,
+        optimize_order=optimize_order,
+        preferred_test=preferred_test,
     )
     confirmation = session2.run().result_for(mutant)
     if (

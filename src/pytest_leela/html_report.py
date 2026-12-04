@@ -799,7 +799,7 @@ html, body {{
     <span id="score-badge" class="score-badge"></span>
     <span id="survived-count"></span>
     <span id="error-count" class="mut-error"></span>
-    <span id="fast-first-ordering">{escape(ordering)}</span>
+    <span id="optimize-order-ordering">{escape(ordering)}</span>
     <span class="hdr-spacer"></span>
     <button class="hdr-btn" id="btn-prev" title="Previous survivor (p)">&lt; Prev</button>
     <button class="hdr-btn" id="btn-next" title="Next survivor (n)">Next &gt;</button>

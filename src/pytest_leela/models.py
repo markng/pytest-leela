@@ -95,6 +95,8 @@ class MutantResult:
     # Set by Engine when it measures the full runner call. The inner attempt's
     # elapsed time remains in time_seconds, even for a confirmed failure.
     wall_time_seconds: float | None = None
+    # Fresh call-phase failure only; never a timeout or confirmed setup error.
+    verified_killing_test: str | None = None
 
     def __post_init__(self) -> None:
         if self.killed and self.error is not None:

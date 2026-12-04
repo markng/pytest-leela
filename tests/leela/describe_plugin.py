@@ -926,7 +926,7 @@ def describe_LeelaPlugin():
 
         mock_generate.assert_called_once_with(
             run_result, "/tmp/report.html",
-            ordering="Fast-first ordering: off (default; --leela-fast-first is experimental)",
+            ordering="Mutation test order: standard (optimization off; enable with --leela-optimize-order)",
         )
 
     def it_does_not_generate_html_report_without_flag():
