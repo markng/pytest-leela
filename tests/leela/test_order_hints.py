@@ -2,7 +2,9 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import json
+import os
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -44,6 +46,29 @@ def test_invalid_or_missing_is_cold(tmp_path, content):
     hints.record('a' * 64, 'test.py::test_a')
     hints.save()
     assert OrderHints(path, tmp_path).get('a' * 64, ['test.py::test_a']) == 'test.py::test_a'
+
+
+def test_invalid_cache_path_does_not_take_ownership_of_open_fd(tmp_path):
+    # Non-Path inputs can supply __index__, which open() treats as an fd.
+    path = MagicMock()
+    path.exists.return_value = False
+    path.stat.return_value.st_size = 0
+    path.read_text.return_value = '{}'
+    with (tmp_path / 'sentinel.txt').open('w+b') as sentinel:
+        fd = os.dup(sentinel.fileno())
+        path.parent.__index__.return_value = fd
+        try:
+            try:
+                hints = OrderHints(path, tmp_path)
+            finally:
+                os.fstat(fd)
+            assert not hints.writable
+            assert hints.entries == {}
+        finally:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 def test_selection_invalidation_and_bounds(tmp_path):

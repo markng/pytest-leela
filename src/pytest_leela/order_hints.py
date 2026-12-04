@@ -80,6 +80,9 @@ class OrderHints:
         self.root = root
         self.entries: dict[str, str] = {}
         self.writable = False
+        # Cache.mkdir supplies a Path; never pass an fd-like object to open().
+        if not isinstance(path, Path):
+            return
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=path.parent):
