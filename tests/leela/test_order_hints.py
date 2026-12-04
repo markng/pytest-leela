@@ -35,8 +35,14 @@ def test_fingerprint_stability_and_code_invalidation(tmp_path):
     assert mutation_fingerprint(mutant(a), SOURCE, b) is None
 
 
-@pytest.mark.parametrize('content', [None, '{broken', '[]', '{"version": 2}',
-    '{"version": 1, "hints": {"bad": 4}}', '\udcff', 'x' * (MAX_BYTES + 1)])
+@pytest.mark.parametrize('content', [
+    pytest.param(None, id='missing'),
+    pytest.param('{broken', id='malformed-json'),
+    pytest.param('[]', id='not-an-object'),
+    pytest.param('{"version": 2}', id='missing-hints'),
+    pytest.param('{"version": 1, "hints": {"bad": 4}}', id='old-version'),
+    pytest.param('\udcff', id='invalid-utf8'),
+])
 def test_invalid_or_missing_is_cold(tmp_path, content):
     path = tmp_path / 'order.json'
     if content is not None:
@@ -46,6 +52,20 @@ def test_invalid_or_missing_is_cold(tmp_path, content):
     hints.record('a' * 64, 'test.py::test_a')
     hints.save()
     assert OrderHints(path, tmp_path).get('a' * 64, ['test.py::test_a']) == 'test.py::test_a'
+
+
+@pytest.mark.parametrize(('size', 'accepted'), [
+    pytest.param(1_048_576, True, id='exactly-one-mib'),
+    pytest.param(1_048_577, False, id='one-byte-over'),
+])
+def test_read_cache_accepts_valid_json_only_through_one_mib(tmp_path, size, accepted):
+    path = tmp_path / 'order.json'
+    key, nodeid = 'a' * 64, 'test.py::test_a'
+    payload = json.dumps({'version': 2, 'hints': {key: nodeid}}).encode()
+    path.write_bytes(payload.ljust(size, b' '))
+    assert path.stat().st_size == size
+
+    assert OrderHints(path, tmp_path).get(key, [nodeid]) == (nodeid if accepted else None)
 
 
 def test_invalid_cache_path_does_not_take_ownership_of_open_fd(tmp_path):
