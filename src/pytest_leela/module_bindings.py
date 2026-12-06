@@ -55,7 +55,7 @@ def detach_owned_child(
             return
         if {"site-packages", "dist-packages"}.intersection(path.split(os.sep)):
             return
-    child_name = name.rsplit(".", 1)[-1]
+    _, _, child_name = name.rpartition(".")
     namespace = vars(parent)
     if "__path__" in namespace and namespace.get(child_name) is module:
         del namespace[child_name]
