@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.24.2 — 2026-12-06
+
+- Fix stale child-module references on retained application packages when Leela
+  clears modules for re-import. Detach only the exact evicted child binding,
+  preserving runtime and third-party package bindings. This prevents baseline
+  failures caused by imports reusing stale children. (#75)
+
 ## 0.24.1 — 2026-12-04
 
 - Preserve Django registry parent packages while clearing project modules, so
