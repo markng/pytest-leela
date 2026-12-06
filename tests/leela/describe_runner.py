@@ -3550,3 +3550,225 @@ def describe_same_failure_evidence():
         assert result.error is None
         assert result.tests_run == 1
         assert (tmp_path / "attempts.txt").read_text() == "2"  # no causal retries
+
+
+def describe_child_module_eviction():
+    @pytest.mark.parametrize("eviction", ["full", "fast", "target", "restoration"])
+    def it_reimports_children_of_a_pinned_package(tmp_path, monkeypatch, eviction):
+        from pytest_leela.import_hook import clear_target_modules
+
+        package = tmp_path / "_child_eviction"
+        package.mkdir()
+        (package / "__init__.py").write_text("")
+        (package / "models.py").write_text("class Registered: pass\n")
+        (package / "child.py").write_text("VALUE = 'fresh'\n")
+        monkeypatch.syspath_prepend(str(tmp_path))
+        monkeypatch.setattr(
+            "pytest_leela.runner._django_apps",
+            _FakeApps(True, {"_child_eviction": "_child_eviction.models"}),
+        )
+        try:
+            parent = importlib.import_module("_child_eviction")
+            models = importlib.import_module("_child_eviction.models")
+            registered = models.Registered
+            unrelated = parent.unrelated = object()
+            scope = ProjectModuleScope(str(tmp_path))
+            retired = []
+
+            def import_child(args=None, plugins=None):
+                from _child_eviction import child
+
+                child.VALUE = "retired globals"
+                retired.append(child)
+                return 0
+
+            if eviction == "restoration":
+                # The child is first loaded during the run, then removed by
+                # restoration while the saved (pinned) parent stays alive.
+                monkeypatch.setattr("pytest_leela.runner.pytest.main", import_child)
+                InnerSession(None, None, None, scope)._run_pytest()
+            else:
+                import_child()
+                if eviction == "target":
+                    clear_target_modules(["_child_eviction.child"])
+                elif eviction == "fast":
+                    _clear_user_modules_fast(scope.module_names())
+                else:
+                    _clear_user_modules(scope)
+
+            assert "_child_eviction.child" not in sys.modules
+            from _child_eviction import child
+
+            assert child is not retired[0]
+            assert child is sys.modules["_child_eviction.child"]
+            assert child.VALUE == "fresh"
+            assert parent.child is child
+            assert sys.modules["_child_eviction"] is parent
+            assert parent.models is models
+            assert models.Registered is registered
+            assert parent.unrelated is unrelated
+        finally:
+            for name in list(sys.modules):
+                if name == "_child_eviction" or name.startswith("_child_eviction."):
+                    sys.modules.pop(name, None)
+
+    @pytest.mark.parametrize("entry", ["missing", "none", "different"])
+    def it_preserves_attributes_that_are_not_the_evicted_child(monkeypatch, entry):
+        parent = types.ModuleType("_eviction_guard")
+        parent.__path__ = []
+        child = types.ModuleType("_eviction_guard.child")
+        parent.child = child
+        monkeypatch.setitem(sys.modules, parent.__name__, parent)
+        if entry != "missing":
+            monkeypatch.setitem(
+                sys.modules, child.__name__,
+                None if entry == "none" else types.ModuleType(child.__name__),
+            )
+        _clear_user_modules_fast(frozenset({child.__name__}))
+        assert parent.child is child
+
+    def it_clears_the_target_subtree_but_not_neighboring_modules(monkeypatch):
+        from pytest_leela import import_hook
+
+        names = (
+            "_target.nested", "_target.nested.child",
+            "_target.nested.child.grandchild", "_target.nested_extra",
+            "_target.other", "_unrelated.child",
+        )
+        modules = {name: types.ModuleType(name) for name in names}
+        neighbors = {name: modules[name] for name in names[3:]}
+        monkeypatch.setattr(import_hook, "sys", types.SimpleNamespace(modules=modules))
+        import_hook.clear_target_modules([names[0]])
+        assert modules == neighbors
+
+    def it_contains_broadened_target_selection_to_owned_children(monkeypatch):
+        import ast
+        import inspect
+        import re
+        from pytest_leela import import_hook
+
+        # Reproduce the suffix-predicate negation without damaging the running
+        # interpreter: use real stdlib objects in an isolated module registry.
+        compiler = re._compiler
+        parent = types.ModuleType("_owned_target")
+        parent.__path__ = []
+        child = types.ModuleType("_owned_target.child")
+        parent.child = child
+        modules = {
+            parent.__name__: parent,
+            child.__name__: child,
+            "re._compiler": compiler,
+            "re": re,
+        }
+        tree = ast.parse(inspect.getsource(import_hook.clear_target_modules))
+        calls = [node for node in ast.walk(tree)
+                 if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Attribute)
+                 and node.func.attr == "startswith"]
+        assert len(calls) == 1
+
+        class NegateSelection(ast.NodeTransformer):
+            def visit_Call(self, node):
+                if node is calls[0]:
+                    return ast.copy_location(ast.UnaryOp(ast.Not(), node), node)
+                return self.generic_visit(node)
+
+        tree = ast.fix_missing_locations(NegateSelection().visit(tree))
+        namespace = dict(vars(import_hook))
+        exec(compile(tree, "<broadened-target-selection>", "exec"), namespace)
+        monkeypatch.setattr(import_hook, "sys", types.SimpleNamespace(modules=modules))
+        namespace["sys"] = import_hook.sys
+        try:
+            namespace["clear_target_modules"]([parent.__name__])
+            assert re._compiler is compiler
+            assert modules["re._compiler"] is compiler
+        finally:
+            # Keep even the red regression safe for pytest's own regex use.
+            re._compiler = compiler
+
+    def it_preserves_the_os_path_compatibility_alias(monkeypatch):
+        path = os.path
+        assert "__path__" not in vars(os)
+        assert sys.modules["os.path"] is path
+        # Register both restorations before eviction: a red run must not
+        # break pytest's own reporting or leave the interpreter damaged.
+        monkeypatch.setattr(os, "path", path)
+        monkeypatch.setitem(sys.modules, "os.path", path)
+        try:
+            _clear_user_modules_fast(frozenset({"os.path"}))
+            assert "os.path" not in sys.modules
+            assert os.path is path
+        finally:
+            os.path = path
+
+    def it_does_not_discover_package_paths_through_getattr(monkeypatch):
+        parent = types.ModuleType("_eviction_alias")
+        child = types.ModuleType("_eviction_alias.child")
+        parent.child = child
+        lookups = []
+
+        def getattr_(name):
+            lookups.append(name)
+            return []
+
+        parent.__getattr__ = getattr_
+        monkeypatch.setitem(sys.modules, parent.__name__, parent)
+        monkeypatch.setitem(sys.modules, child.__name__, child)
+        _clear_user_modules_fast(frozenset({child.__name__}))
+        assert child.__name__ not in sys.modules
+        assert vars(parent)["child"] is child
+        assert lookups == []
+
+    @pytest.mark.parametrize("eviction", ["full", "fast"])
+    def it_preserves_runtime_bindings_when_environment_selection_is_widened(
+        monkeypatch, eviction
+    ):
+        import ast
+        import inspect
+        import importlib.metadata
+        from pytest_leela import import_hook, runner
+
+        metadata = importlib.metadata
+        # Exercise the actual environment-root predicate mutation, with real
+        # interpreter objects but a private registry. Even a failing assertion
+        # must not corrupt pytest's own importlib.metadata binding.
+        project_root = os.path.dirname(sys.prefix)
+        scope = ProjectModuleScope(project_root)
+        tree = ast.parse(inspect.getsource(ProjectModuleScope))
+        predicates = [
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "startswith"
+            and node.args
+            and isinstance(node.args[0], ast.Attribute)
+            and node.args[0].attr == "environment_roots"
+        ]
+        assert len(predicates) == 1
+
+        class WidenEnvironmentSelection(ast.NodeTransformer):
+            def visit_Call(self, node):
+                if node is predicates[0]:
+                    return ast.copy_location(ast.UnaryOp(ast.Not(), node), node)
+                return self.generic_visit(node)
+
+        namespace = dict(vars(runner))
+        exec(compile(ast.fix_missing_locations(WidenEnvironmentSelection().visit(tree)),
+                     "<widened-environment-selection>", "exec"), namespace)
+        widened = namespace["ProjectModuleScope"](project_root)
+        modules = {"importlib": importlib, "importlib.metadata": metadata}
+        registry = types.SimpleNamespace(modules=modules)
+        monkeypatch.setattr(runner, "sys", registry)
+        monkeypatch.setattr(import_hook, "sys", registry)
+        assert not scope.contains(metadata.__file__)
+        assert widened.contains(metadata.__file__)
+        try:
+            if eviction == "full":
+                _clear_user_modules(widened)
+            else:
+                _clear_user_modules_fast(widened.module_names())
+            # Reinstating cache entries alone cannot repair a detached binding.
+            modules["importlib.metadata"] = metadata
+            assert vars(importlib)["metadata"] is metadata
+        finally:
+            importlib.metadata = metadata

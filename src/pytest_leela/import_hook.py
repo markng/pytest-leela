@@ -13,6 +13,7 @@ from typing import Any
 
 from pytest_leela.ast_analysis import eligible_assignment_rhs, is_bare_predicate
 from pytest_leela.models import Mutant
+from pytest_leela.module_bindings import detach_owned_child
 
 # AST operator classes by name
 _OP_CLASSES: dict[str, type] = {
@@ -430,11 +431,30 @@ def remove_hook(finder: MutatingFinder) -> None:
         pass
 
 
+def _evict_module(name: str) -> None:
+    """Evict a module and detach its exact reference on a live package parent."""
+    module = sys.modules.pop(name, None)
+    if module is None:
+        return
+    parent_name, _, _ = name.rpartition(".")
+    parent = sys.modules.get(parent_name)
+    # Use the namespace directly: package __getattr__ may import the child.
+    # Non-packages can expose compatibility aliases (e.g. os.path); evicting
+    # their cache entries must not remove those attributes.
+    if parent is not None:
+        detach_owned_child(name, module, parent)
+
+
 def clear_target_modules(module_names: list[str]) -> None:
     """Remove target modules from sys.modules to force re-import."""
     for name in module_names:
-        sys.modules.pop(name, None)
+        target_parts = name.split(".")
+        _evict_module(name)
         # Also clear submodules
         to_remove = [k for k in sys.modules if k.startswith(name + ".")]
         for k in to_remove:
-            del sys.modules[k]
+            # Candidate discovery is not authority to detach a live package
+            # binding. Check ownership independently, by module-name components,
+            # so a broadened candidate filter cannot evict unrelated modules.
+            if k.split(".")[:len(target_parts)] == target_parts:
+                _evict_module(k)
