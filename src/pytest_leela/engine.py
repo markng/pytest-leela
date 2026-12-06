@@ -82,7 +82,7 @@ def _clean_process_state() -> None:
     temporary modules from test fixtures.  Both must be cleaned up before
     inner ``pytest.main()`` calls can work correctly.
     """
-    from pytest_leela.import_hook import MutatingFinder
+    from pytest_leela.import_hook import MutatingFinder, _evict_module
 
     # 1. Remove stale MutatingFinders from sys.meta_path
     sys.meta_path[:] = [f for f in sys.meta_path if not isinstance(f, MutatingFinder)]
@@ -93,7 +93,7 @@ def _clean_process_state() -> None:
     #    fixture: its installed packages and leela's own modules stay.
     tmp_scope = ProjectModuleScope(tempfile.gettempdir())
     for name in tmp_scope.module_names():
-        sys.modules.pop(name, None)
+        _evict_module(name)
 
 
 class BaselineFailure(Exception):

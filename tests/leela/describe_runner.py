@@ -3550,3 +3550,78 @@ def describe_same_failure_evidence():
         assert result.error is None
         assert result.tests_run == 1
         assert (tmp_path / "attempts.txt").read_text() == "2"  # no causal retries
+
+
+def describe_child_module_eviction():
+    @pytest.mark.parametrize("eviction", ["full", "fast", "target", "restoration"])
+    def it_reimports_children_of_a_pinned_package(tmp_path, monkeypatch, eviction):
+        from pytest_leela.import_hook import clear_target_modules
+
+        package = tmp_path / "_child_eviction"
+        package.mkdir()
+        (package / "__init__.py").write_text("")
+        (package / "models.py").write_text("class Registered: pass\n")
+        (package / "child.py").write_text("VALUE = 'fresh'\n")
+        monkeypatch.syspath_prepend(str(tmp_path))
+        monkeypatch.setattr(
+            "pytest_leela.runner._django_apps",
+            _FakeApps(True, {"_child_eviction": "_child_eviction.models"}),
+        )
+        try:
+            parent = importlib.import_module("_child_eviction")
+            models = importlib.import_module("_child_eviction.models")
+            registered = models.Registered
+            unrelated = parent.unrelated = object()
+            scope = ProjectModuleScope(str(tmp_path))
+            retired = []
+
+            def import_child(args=None, plugins=None):
+                from _child_eviction import child
+
+                child.VALUE = "retired globals"
+                retired.append(child)
+                return 0
+
+            if eviction == "restoration":
+                # The child is first loaded during the run, then removed by
+                # restoration while the saved (pinned) parent stays alive.
+                monkeypatch.setattr("pytest_leela.runner.pytest.main", import_child)
+                InnerSession(None, None, None, scope)._run_pytest()
+            else:
+                import_child()
+                if eviction == "target":
+                    clear_target_modules(["_child_eviction.child"])
+                elif eviction == "fast":
+                    _clear_user_modules_fast(scope.module_names())
+                else:
+                    _clear_user_modules(scope)
+
+            assert "_child_eviction.child" not in sys.modules
+            from _child_eviction import child
+
+            assert child is not retired[0]
+            assert child is sys.modules["_child_eviction.child"]
+            assert child.VALUE == "fresh"
+            assert parent.child is child
+            assert sys.modules["_child_eviction"] is parent
+            assert parent.models is models
+            assert models.Registered is registered
+            assert parent.unrelated is unrelated
+        finally:
+            for name in list(sys.modules):
+                if name == "_child_eviction" or name.startswith("_child_eviction."):
+                    sys.modules.pop(name, None)
+
+    @pytest.mark.parametrize("entry", ["missing", "none", "different"])
+    def it_preserves_attributes_that_are_not_the_evicted_child(monkeypatch, entry):
+        parent = types.ModuleType("_eviction_guard")
+        child = types.ModuleType("_eviction_guard.child")
+        parent.child = child
+        monkeypatch.setitem(sys.modules, parent.__name__, parent)
+        if entry != "missing":
+            monkeypatch.setitem(
+                sys.modules, child.__name__,
+                None if entry == "none" else types.ModuleType(child.__name__),
+            )
+        _clear_user_modules_fast(frozenset({child.__name__}))
+        assert parent.child is child

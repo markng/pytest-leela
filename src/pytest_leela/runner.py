@@ -42,6 +42,7 @@ import pytest
 
 from pytest_leela.import_hook import (
     _exception_evidence,
+    _evict_module,
     MutatingFinder,
     clear_target_modules,
     install_hook,
@@ -232,7 +233,7 @@ def _clear_user_modules_fast(known_user_modules: frozenset[str]) -> None:
     the total number of modules in sys.modules.
     """
     for name in known_user_modules:
-        sys.modules.pop(name, None)
+        _evict_module(name)
 
 
 def _clear_framework_caches() -> None:
@@ -255,7 +256,7 @@ def _clear_user_modules(scope: ProjectModuleScope | None = None) -> None:
     via the import hook.
     """
     for name in (scope or ProjectModuleScope()).module_names():
-        sys.modules.pop(name, None)
+        _evict_module(name)
 
 
 class _TimeoutPlugin:
@@ -719,7 +720,7 @@ class InnerSession:
                         getattr(mod, "__file__", None) if mod is not None else None
                     )
                     if mod_file is not None and self.scope.contains(mod_file):
-                        sys.modules.pop(key, None)
+                        _evict_module(key)
 
     def failures(self) -> list[str]:
         """Tests that failed in the call phase, then setup/teardown errors."""

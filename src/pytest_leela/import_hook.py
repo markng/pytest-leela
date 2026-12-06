@@ -430,11 +430,23 @@ def remove_hook(finder: MutatingFinder) -> None:
         pass
 
 
+def _evict_module(name: str) -> None:
+    """Evict a module and detach only its exact reference on a live parent."""
+    module = sys.modules.pop(name, None)
+    if module is None:
+        return
+    parent_name, _, child_name = name.rpartition(".")
+    parent = sys.modules.get(parent_name)
+    # Use the namespace directly: package __getattr__ may import the child.
+    if parent is not None and vars(parent).get(child_name) is module:
+        delattr(parent, child_name)
+
+
 def clear_target_modules(module_names: list[str]) -> None:
     """Remove target modules from sys.modules to force re-import."""
     for name in module_names:
-        sys.modules.pop(name, None)
+        _evict_module(name)
         # Also clear submodules
         to_remove = [k for k in sys.modules if k.startswith(name + ".")]
         for k in to_remove:
-            del sys.modules[k]
+            _evict_module(k)
