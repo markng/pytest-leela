@@ -14,13 +14,16 @@ import types
 
 
 # Capture the interpreter boundary once, outside the mutable selection code.
+# Resolve filesystem aliases on both sides: e.g. Homebrew sysconfig roots
+# can use a symlink while module files live in the Cellar Framework tree.
+# Trailing separators keep sibling names from matching as path prefixes.
 # An environment containing the checkout cannot exclude the checkout itself;
 # installed-package path segments still protect its third-party modules.
-_cwd = os.path.join(os.path.abspath(os.getcwd()), "")
+_cwd = os.path.join(os.path.realpath(os.getcwd()), "")
 _ENVIRONMENT_ROOTS = tuple(
     root
     for root in {
-        os.path.join(os.path.abspath(path), "")
+        os.path.join(os.path.realpath(path), "")
         for path in (
             sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix,
             *site.getsitepackages(), site.getusersitepackages(),
@@ -50,10 +53,16 @@ def detach_owned_child(
     if name.split(".", 1)[0] in _RUNTIME_PREFIXES:
         return
     if isinstance(filename, str):
-        path = os.path.abspath(filename)
+        path = os.path.realpath(filename)
         if path.startswith(_ENVIRONMENT_ROOTS):
             return
-        if {"site-packages", "dist-packages"}.intersection(path.split(os.sep)):
+        # Match ProjectModuleScope's segment rule: a checkout may itself
+        # live below a directory called site-packages or dist-packages.
+        # Only segments *inside* that checkout identify installed packages.
+        # Resolve cwd here because pytest can change it after plugin import.
+        cwd = os.path.join(os.path.realpath(os.getcwd()), "")
+        package_path = path[len(cwd):] if path.startswith(cwd) else path
+        if {"site-packages", "dist-packages"}.intersection(package_path.split(os.sep)):
             return
     _, _, child_name = name.rpartition(".")
     namespace = vars(parent)
