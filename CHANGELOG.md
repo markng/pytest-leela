@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.25.0 — Unreleased
+
+### Changed
+
+- **JSONL writers now always emit schema v2**, for both serial and sharded
+  runs. Consumers must support v2 before upgrading: `timeout` is a distinct
+  verdict, and there is no v1-write fallback or `--leela-jsonl-format` switch.
+  The shard reader still accepts legacy v1 and mixed v1/v2 files with valid
+  receipts; v1 cannot express `timeout`. Receipt provenance and completion
+  verification are unchanged. (#81)
+- Terminal, JSON and HTML summaries distinguish timeouts from assertion kills;
+  the displayed score is kills / (kills + survivors), excluding timeouts and
+  errors. A prior call-phase failure remains a kill; a deadline-generated
+  failure report is not assertion evidence. Historical Python API status,
+  mutation-score and receipt/gating semantics still count timeouts as kills;
+  this reporting change does not change admission or exit policy. (#81)
+
+### Fixed
+
+- Back up cooperative mutant deadlines with a main-thread POSIX interval-timer
+  interrupt for blocked tests, preserving caller-owned alarms and restoring the
+  previous signal handler. Unsupported platforms, non-main threads and existing
+  alarms retain the cooperative fallback; this is not universal hard process
+  isolation. (#80)
+- Apply package `__init__.py` mutations to the canonical package identity,
+  preserving relative imports, parent/child bindings and standalone initializer
+  mutation identity. Regression coverage compares real serial and sharded
+  initializer execution and retains both package and standalone cases.
+  (#82, #83, #84)
+
+### Added
+
+- Bounded selection traces via `--leela-selection-trace` and
+  `--leela-selection-mutant` with a sealed shard plan. Run ordinary tests and the
+  clean baseline, validate the plan and write selected test IDs and provenance,
+  then stop before mutant dispatch. The `executed: false` sidecar is diagnostic,
+  not a verdict, completion receipt or evidence of historical run parity. (#78)
+
 ## Unreleased
 
 - Always write JSONL schema v2 in serial and sharded runs, distinguishing
