@@ -19,6 +19,7 @@ def test_session_receipt_guard(tmp_path, monkeypatch, capsys, trace):
         receipt.write_bytes(b'existing completion receipt\n')
     options = {'leela_jsonl': None if trace else str(events)}
     config = Mock(rootpath=tmp_path)
+    config.stash = pytest.Stash()
     config.getoption.side_effect = lambda name, default=None: options.get(name, default)
     config.pluginmanager.hasplugin.return_value = False
     session = SimpleNamespace(config=config, items=[], exitstatus=0)
