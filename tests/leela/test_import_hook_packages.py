@@ -14,9 +14,10 @@ from pytest_leela.models import Mutant, MutationPoint
     [
         ("leela_spec_probe.package", "leela_spec_probe/package/__init__.py", True),
         ("leela_spec_probe.module", "leela_spec_probe/module.py", False),
+        ("leela_spec_probe.__init__", "leela_spec_probe/__init__.py", False),
         ("leela_top_level_probe", "leela_top_level_probe/__init__.py", True),
     ],
-    ids=["nested-package", "ordinary-module", "top-level-package"],
+    ids=["nested-package", "ordinary-module", "initializer-alias", "top-level-package"],
 )
 def test_import_hook_package_metadata(
     tmp_path, monkeypatch, fullname, filename, is_package
@@ -36,8 +37,13 @@ def test_import_hook_package_metadata(
     source = "VALUE = 2 + 3\n"
     path.write_text(source)
     point = MutationPoint(
-        file_path=str(path), module_name=fullname, lineno=1, col_offset=8,
-        node_type="BinOp", original_op="Add", inferred_type=None,
+        file_path=str(path),
+        module_name=fullname,
+        lineno=1,
+        col_offset=8,
+        node_type="BinOp",
+        original_op="Add",
+        inferred_type=None,
     )
     mutant = Mutant(point=point, replacement_op="Sub", mutant_id=0)
     finder = install_hook({fullname: source}, mutant, {fullname: str(path)})

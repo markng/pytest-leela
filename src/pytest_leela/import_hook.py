@@ -406,7 +406,12 @@ class MutatingFinder(importlib.abc.MetaPathFinder):
                 self.import_errors,
             )
             loader._import_failures = self._import_failures
-            is_package = os.path.basename(filename) == "__init__.py"
+            # Match SourceFileLoader: importing pkg.__init__ (or __init__)
+            # loads an ordinary module, even though its filename is __init__.py.
+            is_package = (
+                os.path.basename(filename) == "__init__.py"
+                and fullname.rsplit(".", 1)[-1] != "__init__"
+            )
             spec = importlib.machinery.ModuleSpec(
                 fullname, loader, origin=filename, is_package=is_package
             )
