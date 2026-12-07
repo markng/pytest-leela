@@ -353,3 +353,27 @@ def test_versioned_shards_keep_integrity_checks(tmp_path, format_version, damage
     path.write_text(text)
     with pytest.raises(ShardError):
         verify_results(plan, [path])
+
+
+@pytest.mark.parametrize("outcome", ["passed", "timeout", "crash", "exit"])
+def test_no_observed_call_failure_never_invents_a_killing_test(outcome):
+    point = MutationPoint("/source/subject.py", "subject", 2, 4, "BinOp", "Add", None)
+    session = InnerSession(None, None, None, ProjectModuleScope())
+    session.collector.total = 1
+    session.collector.passed.append("test_subject.py::test_value")
+    session.exit_code = pytest.ExitCode.OK
+    if outcome == "timeout":
+        session.timed_out.set()
+    elif outcome == "crash":
+        session.crash = "pytest crashed"
+    elif outcome == "exit":
+        session.collector.deliberate_exit = "pytest exited deliberately"
+    result = session.result_for(Mutant(point, "Sub", 64))
+    assert result.verified_killing_test is None
+    assert result.killed == (outcome == "timeout")
+    assert result.killing_test == ("<timeout>" if outcome == "timeout" else None)
+    assert result.killing_tests == (["<timeout>"] if outcome == "timeout" else [])
+    assert result.error == {
+        "passed": None, "timeout": None, "crash": "pytest crashed",
+        "exit": "pytest exited deliberately",
+    }[outcome]
