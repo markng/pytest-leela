@@ -85,3 +85,22 @@ def test_load_rejects_resealed_invalid_membership(tmp_path, members):
     data["members"] = members
     with pytest.raises(ShardError, match="invalid shared mutation shard membership"):
         load(tmp_path, data)
+
+
+def test_load_rejects_bool_member_even_when_it_compares_equal_to_zero(tmp_path):
+    data = plan_data()
+    data["members"] = [[False]]
+    with pytest.raises(ShardError, match="invalid shared mutation shard membership"):
+        load(tmp_path, data)
+
+
+@pytest.mark.parametrize("index", [None, True, -1, 1, 2, "0"])
+def test_verify_rejects_invalid_receipt_index_before_reading_jsonl(tmp_path, index):
+    from pytest_leela.shard import Plan, receipt_path, verify_results
+
+    plan = Plan("seal", 1, [[0, "subject.py", "subject", 2, 4, "Add", "Sub"]],
+                [[0]], {}, "fingerprint", True)
+    output = tmp_path / "absent.jsonl"
+    _write_object(receipt_path(output), {"index": index})
+    with pytest.raises(ShardError, match="unexpected or duplicate shard index"):
+        verify_results(plan, [output])
