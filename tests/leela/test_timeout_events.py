@@ -1,4 +1,4 @@
-"""Synthetic deadlines: no sleeps, subprocesses or external targets."""
+"""Timeout classification, historical readers, and real CLI deadlines."""
 
 import io
 import json
@@ -39,10 +39,9 @@ def test_deadline_preserves_observed_call_failure(observed_failure, crash):
         assert result.test_ids_run == [result.killing_test]
 
 
-@pytest.mark.parametrize("format_version", [1, 2])
 @pytest.mark.parametrize("observe", [False, True])
 @pytest.mark.parametrize("outcome", ["timeout", "assertion", "assertion_then_timeout"])
-def test_engine_observation_does_not_change_results(tmp_path, observe, outcome, format_version):
+def test_engine_observation_does_not_change_results(tmp_path, observe, outcome):
     target = tmp_path / "subject.py"
     target.write_text("def value():\n    return True\n")
     nodeid = "test_subject.py::test_value"
@@ -74,28 +73,27 @@ def test_engine_observation_does_not_change_results(tmp_path, observe, outcome, 
     assert timing.status == "killed"  # Existing observer/scoring contract.
     assert timing.timed_out == (outcome == "timeout")
     stream = io.StringIO()
-    write_mutant_event(stream, timing, format_version=format_version)
+    write_mutant_event(stream, timing)
     row = json.loads(stream.getvalue())
-    assert row["verdict"] == ("timeout" if outcome == "timeout" and format_version == 2 else "killed")
+    assert row["verdict"] == ("timeout" if outcome == "timeout" else "killed")
     assert row["wall_time_seconds"] == result.wall_time_seconds
 
 
-@pytest.mark.parametrize("format_version", [1, 2])
 @pytest.mark.parametrize("verdict", ["killed", "survived", "error", "timeout"])
-def test_jsonl_versioned_field_set_and_legacy_timing_constructor(verdict, format_version):
+def test_jsonl_versioned_field_set_and_legacy_timing_constructor(verdict):
     point = MutationPoint("/source/subject.py", "subject", 2, 4, "BinOp", "Add", None)
     mutant = Mutant(point, "Sub", 64)
     legacy = MutantTiming(mutant, "killed" if verdict == "timeout" else verdict, 6.03)
     assert not legacy.timed_out
     timing = MutantTiming(mutant, legacy.status, 6.03, timed_out=verdict == "timeout")
     stream = io.StringIO()
-    write_mutant_event(stream, timing, format_version=format_version)
+    write_mutant_event(stream, timing)
     assert stream.getvalue().endswith("\n")
     assert json.loads(stream.getvalue()) == {
-        "schema_version": format_version, "mutant_id": 64, "file_path": point.file_path,
+        "schema_version": 2, "mutant_id": 64, "file_path": point.file_path,
         "module_name": "subject", "lineno": 2, "col_offset": 4,
         "original_op": "Add", "replacement_op": "Sub",
-        "verdict": "killed" if verdict == "timeout" and format_version == 1 else verdict,
+        "verdict": verdict,
         "wall_time_seconds": 6.03,
     }
 
@@ -120,7 +118,9 @@ def test_shards_accept_old_and_new_deadlines_without_changing_receipts(
                 write_mutant_event(stream, MutantTiming(
                     Mutant(points[i], "Sub", i), "killed", 0.1,
                     timed_out=True,
-                ), format_version=formats[index])
+                ))
+        if formats[index] == 1:
+            _make_historical_v1(path)
         evidence = _result_evidence(plan, index, path)
         assert evidence["outcomes"] == {"killed": 2, "survived": 0, "error": 0}
         _write_object(receipt_path(path), evidence)
@@ -202,24 +202,22 @@ def test_system_exit_report_without_deadline_remains_failure():
     assert result.verified_killing_test == nodeid
 
 
-@pytest.mark.parametrize("status", ["killed", "survived", "error"])
-@pytest.mark.parametrize("timed_out", [False, True])
-def test_default_v1_is_byte_compatible_with_old_writer(status, timed_out):
+def test_writer_has_no_v1_fallback():
     point = MutationPoint("/source/subject.py", "subject", 2, 4, "BinOp", "Add", None)
-    timing = MutantTiming(Mutant(point, "Sub", 64), status, 6.03, timed_out=timed_out)
-    # The original v1 writer's exact key order, spacing and newline.
-    old_bytes = (b'{"schema_version": 1, "mutant_id": 64, '
-                 b'"file_path": "/source/subject.py", "module_name": "subject", '
-                 b'"lineno": 2, "col_offset": 4, "original_op": "Add", '
-                 b'"replacement_op": "Sub", "verdict": "' + status.encode() +
-                 b'", "wall_time_seconds": 6.03}\n')
-    default, explicit = io.StringIO(), io.StringIO()
-    write_mutant_event(default, timing)
-    write_mutant_event(explicit, timing, format_version=1)
-    assert default.getvalue().encode() == explicit.getvalue().encode() == old_bytes
-    # An existing strict v1 consumer needs no expanded verdict enum.
-    row = json.loads(default.getvalue())
-    assert row["schema_version"] == 1 and row["verdict"] in {"killed", "survived", "error"}
+    timing = MutantTiming(Mutant(point, "Sub", 64), "killed", 0.1, timed_out=True)
+    for version in (1, 2):
+        with pytest.raises(TypeError, match="format_version"):
+            write_mutant_event(io.StringIO(), timing, format_version=version)
+
+
+def _make_historical_v1(path):
+    """Model archived v1 rows; production deliberately has no v1 writer."""
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    for row in rows:
+        row["schema_version"] = 1
+        if row["verdict"] == "timeout":
+            row["verdict"] = "killed"
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
 
 
 @pytest.mark.parametrize("version", [1, 0, 3, True, "2", None])
@@ -230,7 +228,7 @@ def test_shard_rejects_timeout_unless_explicit_v2(tmp_path, version):
     path = tmp_path / "events.jsonl"
     with path.open("w") as stream:
         write_mutant_event(stream, MutantTiming(Mutant(point, "Sub", 64), "killed", 0.1,
-                                               timed_out=True), format_version=2)
+                                               timed_out=True))
     row = json.loads(path.read_text())
     row["schema_version"] = version
     path.write_text(json.dumps(row) + "\n")
@@ -238,15 +236,15 @@ def test_shard_rejects_timeout_unless_explicit_v2(tmp_path, version):
         _result_evidence(plan, 0, path)
 
 
-@pytest.mark.parametrize("format_flag,version", [(None, 1), (1, 1), (2, 2)])
 @pytest.mark.parametrize("sharded", [False, True])
-def test_jsonl_cli_timeout_opt_in_end_to_end(pytester, format_flag, version, sharded):
+@pytest.mark.parametrize("real_deadline", [False, True])
+def test_jsonl_cli_timeout_mandatory_end_to_end(pytester, sharded, real_deadline):
     """Use the real CLI, engine, collector, writer and (optionally) receipts."""
     pytester.makeini("[pytest]")
     pytester.makepyprojecttoml('[tool.pytest-leela]\noperators = ["assignment"]')
     pytester.makepyfile(
         subject="def value():\n    result = 1\n    return result\n",
-        test_subject="import subject\n\ndef test_value():\n    assert subject.value() == 1\n",
+        test_subject="import subject, time\n\ndef test_value():\n    value = subject.value()\n    while value is None: time.sleep(0.01)\n    assert value == 1\n",
     )
     pytester.makeconftest('''
         from types import SimpleNamespace
@@ -271,13 +269,16 @@ def test_jsonl_cli_timeout_opt_in_end_to_end(pytester, format_flag, version, sha
             synthetic_deadline.synthetic_deadline = True
             InnerSession._run_pytest = synthetic_deadline
     ''')
+    if real_deadline:
+        # No runner patch: exercise the actual five-second POSIX deadline.
+        pytester.makeconftest("")
     # Match the shard CLI host fixture: pytester's subprocess helper puts
     # basetemp (and its symlinks) inside the fingerprinted project checkout.
     runtime = pytester.path.with_name(pytester.path.name + "-runtime")
     flags = ["-q", "--target=subject.py", "--basetemp", str(runtime)]
 
     def run(*args):
-        return pytester.run(sys.executable, "-m", "pytest", *args, timeout=12)
+        return pytester.run(sys.executable, "-m", "pytest", *args, timeout=15)
 
     # The synthetic deadline patches only process-local runner state. Keep its
     # conftest identical across planning and execution, just like all sources.
@@ -295,8 +296,6 @@ def test_jsonl_cli_timeout_opt_in_end_to_end(pytester, format_flag, version, sha
         flags += ["--leela-plan=plan.json", "--leela-shard=0/1"]
     else:
         flags += ["--leela-html=report.html"]
-    if format_flag is not None:
-        flags += [f"--leela-jsonl-format={format_flag}"]
     result = run(*flags, "--leela-jsonl=events.jsonl")
     assert result.ret == 0
     assert all(path.read_bytes() == source for path, source in sources.items())
@@ -304,8 +303,8 @@ def test_jsonl_cli_timeout_opt_in_end_to_end(pytester, format_flag, version, sha
     assert "Outcomes: 0 killed, 0 survived, 1 timeouts, 0 errors" in result.stdout.str()
     path = pytester.path / "events.jsonl"
     row, = [json.loads(line) for line in path.read_text().splitlines()]
-    assert row["schema_version"] == version
-    assert row["verdict"] == ("timeout" if version == 2 else "killed")
+    assert row["schema_version"] == 2
+    assert row["verdict"] == "timeout"
     if sharded:
         from pytest_leela.shard import _load_plan
         plan = _load_plan(pytester.path / "plan.json")
@@ -314,8 +313,8 @@ def test_jsonl_cli_timeout_opt_in_end_to_end(pytester, format_flag, version, sha
         assert (pytester.path / "report.html").exists()
 
 
-@pytest.mark.parametrize("version", ["0", "3", "timeout", "1.0"])
-def test_cli_rejects_unsupported_jsonl_format(pytester, version):
+@pytest.mark.parametrize("version", ["1", "2", "0", "3", "timeout", "1.0"])
+def test_cli_rejects_removed_jsonl_format(pytester, version):
     result = pytester.runpytest_subprocess(f"--leela-jsonl-format={version}")
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     assert not (pytester.path / "events.jsonl").exists()
@@ -330,7 +329,9 @@ def test_versioned_shards_keep_integrity_checks(tmp_path, format_version, damage
     path = tmp_path / "events.jsonl"
     with path.open("w") as stream:
         write_mutant_event(stream, MutantTiming(Mutant(point, "Sub", 64), "killed", 0.1,
-                                               timed_out=True), format_version=format_version)
+                                               timed_out=True))
+    if format_version == 1:
+        _make_historical_v1(path)
     _write_object(receipt_path(path), _result_evidence(plan, 0, path))
     row = json.loads(path.read_text())
     if damage == "identity":

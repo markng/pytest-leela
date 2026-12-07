@@ -141,7 +141,7 @@ def test_package_initializer_has_same_identity_and_verdict_in_planned_shards(pyt
     def rows(name):
         records = [json.loads(line) for line in (pytester.path / name).read_text().splitlines()]
         for row in records:
-            assert row['schema_version'] == 1  # Default JSONL remains v1.
+            assert row['schema_version'] == 2  # All new JSONL uses v2.
             assert row['wall_time_seconds'] >= 0
             row.pop('wall_time_seconds')
         return records
@@ -152,7 +152,7 @@ def test_package_initializer_has_same_identity_and_verdict_in_planned_shards(pyt
     # Pin every identity field, not just a count or aggregate score. In
     # particular, __init__.py executes as identity_pkg, never identity_pkg.__init__.
     assert serial == [
-        dict(schema_version=1, mutant_id=i, file_path=str(target),
+        dict(schema_version=2, mutant_id=i, file_path=str(target),
              module_name='identity_pkg', lineno=line, col_offset=4,
              original_op='expr', replacement_op='None', verdict='killed')
         for i, line in enumerate((4, 7))

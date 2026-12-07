@@ -67,14 +67,14 @@ def test_reports_separate_kills_survivors_timeouts_and_errors():
         assert timeout.verified_killing_test is None
 
 
-def test_default_v1_timeout_event_bytes_are_unchanged():
+def test_default_timeout_event_is_explicit_v2():
     timeout = _result(3, killed=True, killing_test="<timeout>")
     stream = io.StringIO()
     write_mutant_event(stream, MutantTiming(timeout.mutant, timeout.status, 0.1, timed_out=True))
     assert stream.getvalue() == (
-        '{"schema_version": 1, "mutant_id": 3, "file_path": "/source/subject.py", '
+        '{"schema_version": 2, "mutant_id": 3, "file_path": "/source/subject.py", '
         '"module_name": "subject", "lineno": 3, "col_offset": 4, "original_op": "Add", '
-        '"replacement_op": "Sub", "verdict": "killed", "wall_time_seconds": 0.1}\n'
+        '"replacement_op": "Sub", "verdict": "timeout", "wall_time_seconds": 0.1}\n'
     )
 
 

@@ -94,13 +94,6 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         metavar="PATH",
         help="Run mutation testing and stream completed mutants to a new JSONL file",
     )
-    group.addoption(
-        "--leela-jsonl-format",
-        type=int,
-        choices=(1, 2),
-        default=1,
-        help="JSONL schema version (default: 1; opt into 2 for timeout verdicts)",
-    )
     group.addoption("--leela-write-plan", metavar="PATH", help="Write a shared mutation plan without running mutants")
     group.addoption("--leela-shard-count", type=int, metavar="N", help="Bind a new plan to N shards")
     group.addoption("--leela-plan", metavar="PATH", help="Read a shared mutation plan for a shard")
@@ -415,10 +408,7 @@ class LeelaPlugin:
             timings.append(timing)
             write_progress(f"completed mutant {timing_detail(timing)}")
             if events is not None:
-                write_mutant_event(
-                    events, timing,
-                    format_version=self.config.getoption("leela_jsonl_format", default=1),
-                )
+                write_mutant_event(events, timing)
 
         try:
             if self._shard is not None and not self._shard.write:

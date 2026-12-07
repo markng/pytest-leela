@@ -39,15 +39,13 @@ def open_mutant_events(path: str | None) -> Generator[TextIO | None]:
 
 
 def write_mutant_event(
-    stream: TextIO, timing: MutantTiming, *, format_version: int = 1,
+    stream: TextIO, timing: MutantTiming,
 ) -> None:
-    """Flush one event; v1 is byte-compatible, v2 distinguishes deadlines."""
-    if type(format_version) is not int or format_version not in (1, 2):
-        raise ValueError("unsupported mutant events format (expected 1 or 2)")
+    """Flush one schema-v2 event, always distinguishing deadlines."""
     mutant = timing.mutant
     point = mutant.point
     record = {
-        "schema_version": format_version,
+        "schema_version": 2,
         "mutant_id": mutant.mutant_id,
         "file_path": point.file_path,
         "module_name": point.module_name,
@@ -55,7 +53,7 @@ def write_mutant_event(
         "col_offset": point.col_offset,
         "original_op": point.original_op,
         "replacement_op": mutant.replacement_op,
-        "verdict": "timeout" if format_version == 2 and timing.timed_out else timing.status,
+        "verdict": "timeout" if timing.timed_out else timing.status,
         "wall_time_seconds": timing.wall_time_seconds,
     }
     try:

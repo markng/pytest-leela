@@ -148,7 +148,7 @@ def describe_jsonl_cli():
             assert mutant["wall_time_seconds"] == seconds
             assert 0 <= mutant["time_seconds"] <= seconds
             assert event == {
-                "schema_version": 1,
+                "schema_version": 2,
                 "mutant_id": event["mutant_id"],
                 "file_path": str(source),
                 "module_name": "subject",
