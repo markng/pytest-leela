@@ -377,3 +377,22 @@ def test_no_observed_call_failure_never_invents_a_killing_test(outcome):
         "passed": None, "timeout": None, "crash": "pytest crashed",
         "exit": "pytest exited deliberately",
     }[outcome]
+
+
+@pytest.mark.parametrize("interruption", ["crash", "exit"])
+def test_call_failure_without_deadline_does_not_override_runner_interruption(interruption):
+    point = MutationPoint("/source/subject.py", "subject", 2, 4, "BinOp", "Add", None)
+    session = InnerSession(None, None, None, ProjectModuleScope())
+    session.collector.total = 1
+    session.collector.failed.append("test_subject.py::test_value")
+    if interruption == "crash":
+        session.crash = "pytest crashed"
+    else:
+        session.collector.deliberate_exit = "pytest exited deliberately"
+    result = session.result_for(Mutant(point, "Sub", 64))
+    assert result.status == "error"
+    assert not result.killed
+    assert result.killing_test is None
+    assert result.killing_tests == []
+    assert result.verified_killing_test is None
+    assert result.error == ("pytest crashed" if interruption == "crash" else "pytest exited deliberately")
