@@ -99,3 +99,17 @@ def test_plan_reader_reaches_collection(plan_cli, tmp_path):
     assert run('--leela-plan=plan.json', '--leela-shard=0/1', '--leela-jsonl=events.jsonl',
                stop_after_collection=True) == (pytest.ExitCode.INTERRUPTED, [node])
     assert not (tmp_path / 'events.jsonl').exists()
+
+
+@pytest.mark.parametrize('options', [
+    ['--leela-selection-trace=trace.json'],
+    ['--leela-selection-mutant=0'],
+    ['--leela-plan=plan.json', '--leela-shard=0/1', '--leela-selection-trace=trace.json'],
+    ['--leela-plan=plan.json', '--leela-shard=0/1', '--leela-selection-trace=trace.json', '--leela-selection-mutant=-1'],
+    ['--leela-plan=plan.json', '--leela-shard=0/1', '--leela-selection-trace=trace.json', '--leela-selection-mutant=0', '--leela-jsonl=events.jsonl'],
+])
+def test_invalid_trace_options_stop_before_collection(plan_cli, tmp_path, options):
+    run, _ = plan_cli
+    assert run(*options) == (pytest.ExitCode.USAGE_ERROR, [])
+    assert not (tmp_path / 'trace.json').exists()
+    assert not (tmp_path / 'events.jsonl').exists()

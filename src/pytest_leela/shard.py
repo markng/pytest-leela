@@ -25,6 +25,10 @@ class ShardError(Exception):
     """The shared mutation plan or shard evidence cannot be verified."""
 
 
+class SelectionTraceWritten(Exception):
+    """One verified selection trace was written without running mutants."""
+
+
 class PlanWritten(Exception):
     """Planning completed without running any mutations."""
 
@@ -170,6 +174,8 @@ class Shard:
     count: int = 1
     write: bool = False
     config_path: Path | None = None
+    trace_path: Path | None = None
+    trace_mutant: int | None = None
     _plan: Plan | None = field(default=None, init=False, repr=False)
 
     def complete(self, path: Path) -> None:
@@ -243,6 +249,22 @@ class Shard:
                 or plan.fail_on_error != config.fail_on_error or not all_ids.issuperset(plan.times)):
                 raise ShardError("local full mutation plan does not match the shared plan")
             self._plan = plan
+            if self.trace_path is not None:
+                if self.trace_mutant not in plan.members[self.index]:
+                    raise ShardError("selection trace mutant is not assigned to this shard")
+                occurrence = self.trace_mutant
+                assert occurrence is not None
+                ids = selectors[occurrence]
+                assert ids is not None
+                _write_object(self.trace_path, {
+                    "schema": 1, "kind": "leela-selection-trace",
+                    "plan_seal": plan.seal, "fingerprint": fingerprint,
+                    "index": self.index, "count": self.count,
+                    "occurrence": occurrences[occurrence],
+                    "selected_test_ids": ids,
+                    "executed": False,
+                })
+                raise SelectionTraceWritten
             return plan.times
         except (OSError, ValueError, OverflowError) as exc:
             raise ShardError(f"cannot use shared mutation plan: {exc}") from exc

@@ -394,3 +394,40 @@ def describe_mutant_events():
         assert event["file_path"] == point.file_path
         assert event["verdict"] == verdict
         assert event["wall_time_seconds"] == timing.wall_time_seconds
+
+
+def describe_error_diagnostics():
+    def it_flushes_runner_reason_without_changing_jsonl_v1(tmp_path, monkeypatch):
+        path = tmp_path / "events.jsonl"
+        point = MutationPoint(
+            str(tmp_path / "runner.py"), "runner", 126, 12, "Constant", "False", None
+        )
+        config = MagicMock(rootpath=tmp_path)
+        config.getoption.side_effect = lambda name, default=None: {
+            "leela_jsonl": str(path)
+        }.get(name, default)
+        session = MagicMock(config=config, exitstatus=0)
+        plugin = LeelaPlugin(config)
+        monkeypatch.setattr(plugin, "_resolve_target_files", lambda _: [point.file_path])
+        engine = MagicMock()
+        monkeypatch.setattr("pytest_leela.plugin.Engine", engine)
+        reason = "pytest crashed: RuntimeError: boom\ncollection context"
+        writer = config.get_terminal_writer.return_value
+
+        def run(*args, on_mutant_timing, **kwargs):
+            on_mutant_timing(MutantTiming(Mutant(point, "True", 712), "error", .01, reason))
+            # Visible before Engine.run returns, even if a later mutant crashes.
+            expected = f"mutant error id=712: {reason!r}"
+            assert any(
+                expected in call.args[0] and call.kwargs.get("flush") is True
+                for call in writer.write.call_args_list
+            )
+            (event,) = _read_events(path)
+            assert event["verdict"] == "error"
+            assert "error" not in event  # strict sealed JSONL v1 stays unchanged
+            return MagicMock(survived=[], errors=[object()])
+
+        engine.return_value.run.side_effect = run
+        monkeypatch.setattr("pytest_leela.plugin.format_terminal_report", lambda _: "report")
+        plugin.pytest_sessionfinish(session, exitstatus=0)
+        engine.return_value.run.assert_called_once()

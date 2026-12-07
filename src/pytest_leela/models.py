@@ -75,6 +75,8 @@ class MutantTiming:
     mutant: Mutant
     status: MutantStatus
     wall_time_seconds: float
+    # Diagnostic for immediate progress logging; JSONL v1 stays unchanged.
+    error: str | None = None
 
 
 @dataclass
