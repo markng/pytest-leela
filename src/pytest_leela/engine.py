@@ -285,7 +285,7 @@ class Engine:
                 elapsed = time.monotonic() - mutant_start
                 result.wall_time_seconds = elapsed
                 on_mutant_timing(MutantTiming(
-                    mutant, result.status, elapsed,
+                    mutant, result.status, elapsed, error=result.error,
                     timed_out=result.killed and result.killing_test == "<timeout>",
                 ))
             if hints is not None:

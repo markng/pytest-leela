@@ -75,6 +75,8 @@ class MutantTiming:
     mutant: Mutant
     status: MutantStatus
     wall_time_seconds: float
+    # Diagnostic for immediate progress logging; excluded from JSONL.
+    error: str | None = None
     # Status remains the legacy scoring status for existing observers.
     timed_out: bool = False
 

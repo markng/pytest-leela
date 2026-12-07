@@ -270,6 +270,21 @@ Checksums detect accidental changes, not untrusted inputs. This is not a
 distributed runner or a speed guarantee. Diff, optimize-order, HTML, benchmark and
 xdist modes cannot be combined with sharding.
 
+**Inspect one bounded test selection without executing mutants:**
+
+```bash
+pytest --leela-plan leela-plan.json --leela-shard 0/2 \
+  --leela-selection-trace selection.json --leela-selection-mutant 0
+```
+
+Choose an occurrence ID assigned to that shard in the shared plan. This mode
+still runs ordinary tests and the clean baseline, verifies the full local plan,
+and writes one fresh sidecar with the selected test IDs, occurrence, plan seal
+and fingerprint. It then stops before mutant dispatch. Existing paths, plan
+mismatches and unassigned IDs are rejected. Do not combine it with JSONL output
+or plan writing. The sidecar's `executed: false` is not a mutation verdict,
+completion receipt, or evidence of historical run parity.
+
 **Benchmark optimization layers:**
 
 ```bash

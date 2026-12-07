@@ -27,7 +27,7 @@ from pytest_leela.mutant_events import (
 from pytest_leela.operators import ALL_OPERATORS
 from pytest_leela.output import format_terminal_report
 from pytest_leela.resources import ResourceLimits
-from pytest_leela.shard import PlanWritten, Shard, ShardError, receipt_path
+from pytest_leela.shard import PlanWritten, SelectionTraceWritten, Shard, ShardError, receipt_path
 from pytest_leela.skill import SKILL_MARKDOWN
 
 
@@ -95,6 +95,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="Run mutation testing and stream completed mutants to a new JSONL file",
     )
     group.addoption("--leela-write-plan", metavar="PATH", help="Write a shared mutation plan without running mutants")
+    group.addoption("--leela-selection-trace", metavar="PATH", help="Write one verified selector sidecar, without running mutants")
+    group.addoption("--leela-selection-mutant", type=int, metavar="ID", help="Occurrence ID for --leela-selection-trace")
     group.addoption("--leela-shard-count", type=int, metavar="N", help="Bind a new plan to N shards")
     group.addoption("--leela-plan", metavar="PATH", help="Read a shared mutation plan for a shard")
     group.addoption("--leela-shard", metavar="INDEX/COUNT", help="Run one zero-based shard using --leela-plan")
@@ -119,6 +121,11 @@ def _shard_options(config: pytest.Config) -> Shard | None:
         "leela_write_plan", "leela_plan", "leela_shard"
     ))
     count_for_plan = config.getoption("leela_shard_count", default=None)
+    trace = config.getoption("leela_selection_trace", default=None)
+    mutant = config.getoption("leela_selection_mutant", default=None)
+    tracing = trace is not None or mutant is not None
+    if tracing and (trace is None or mutant is None or mutant < 0 or read is None or part is None or write is not None or config.getoption("leela_jsonl", default=None) is not None):
+        raise pytest.UsageError("selection trace needs --leela-plan, --leela-shard, --leela-selection-trace and nonnegative --leela-selection-mutant, without JSONL or plan writing")
     if write is None and read is None and part is None and count_for_plan is None:
         return None
     if any(config.getoption(k, default=None) for k in (
@@ -137,9 +144,10 @@ def _shard_options(config: pytest.Config) -> Shard | None:
             pass
         else:
             if 0 <= index < count:
-                if config.getoption("leela_jsonl", default=None) is None:
+                if config.getoption("leela_jsonl", default=None) is None and not tracing:
                     raise pytest.UsageError("--leela-shard requires a fresh --leela-jsonl PATH")
-                return Shard(Path(read), config.rootpath.resolve(), index, count, config_path=config.inipath)
+                return Shard(Path(read), config.rootpath.resolve(), index, count, config_path=config.inipath,
+                             trace_path=Path(trace) if trace is not None else None, trace_mutant=mutant)
     raise pytest.UsageError("use --leela-write-plan PATH --leela-shard-count N or --leela-plan PATH --leela-shard INDEX/COUNT (zero-based)")
 
 
@@ -407,11 +415,16 @@ class LeelaPlugin:
         def report_timing(timing: MutantTiming) -> None:
             timings.append(timing)
             write_progress(f"completed mutant {timing_detail(timing)}")
+            if timing.error is not None:
+                # repr keeps multiline diagnostics on one flushed, ID-tagged line.
+                write_progress(
+                    f"mutant error id={timing.mutant.mutant_id}: {timing.error!r}"
+                )
             if events is not None:
                 write_mutant_event(events, timing)
 
         try:
-            if self._shard is not None and not self._shard.write:
+            if self._shard is not None and not self._shard.write and self._shard.trace_path is None:
                 assert events_path is not None
                 if os.path.lexists(receipt_path(Path(events_path))):
                     raise ShardError("shard completion receipt already exists")
@@ -450,6 +463,9 @@ class LeelaPlugin:
                     from pytest_leela.html_report import generate_html_report
 
                     generate_html_report(result, html_path, jsonl_fd=events.fileno(), ordering=ordering)
+        except SelectionTraceWritten:
+            write_terminal_report("\nLeela: verified selection trace written; no mutants executed\n")
+            return
         except PlanWritten:
             write_terminal_report("\nLeela: shared mutation plan written\n")
             return
