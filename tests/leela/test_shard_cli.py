@@ -94,3 +94,79 @@ def test_shared_plan_keeps_exact_occurrences_and_verdicts(pytester):
         assert result.ret == 1
         result.stdout.fnmatch_lines(['*FAILED*test_unrelated.py::test_unrelated*'])
         assert not (pytester.path / out).exists()
+
+
+def test_package_initializer_has_same_identity_and_verdict_in_planned_shards(pytester):
+    # The Engine regression covers serial initializer imports (including nested
+    # packages). Cover the missing CLI/planner/coverage edge with the same
+    # relative-import fixture, not a mocked runner or a pkg.__init__ import.
+    package = pytester.path / 'identity_pkg'
+    package.mkdir()
+    target = package / '__init__.py'
+    source = (
+        'from .sibling import VALUE\n\n'
+        'def value():\n'
+        '    return VALUE\n\n'
+        'def other():\n'
+        '    return VALUE\n'
+    )
+    target.write_text(source)
+    (package / 'sibling.py').write_text('VALUE = 7\n')
+    pytester.makepyfile(test_identity='''
+        import sys
+        import identity_pkg as subject
+
+        def test_value():
+            assert subject is sys.modules['identity_pkg']
+            assert subject.__package__ == 'identity_pkg'
+            assert subject.__spec__.submodule_search_locations is not None
+            assert subject.value() == 7
+            assert subject.other() == 7
+    ''')
+    pytester.makeini('[pytest]')
+    (pytester.path / 'pyproject.toml').write_text(
+        '[tool.pytest-leela]\noperators=["return"]\nfail_on_error=true\n'
+    )
+    args = (
+        '--leela', '--target', 'identity_pkg/__init__.py', '-q',
+        '--basetemp', str(pytester.path.with_name(pytester.path.name + '-runtime')),
+    )
+
+    def run(*flags):
+        result = pytester.run(sys.executable, '-m', 'pytest', *args, *flags, timeout=12)
+        assert result.ret == 0
+        result.assert_outcomes(passed=1)
+        assert target.read_text() == source
+
+    def rows(name):
+        records = [json.loads(line) for line in (pytester.path / name).read_text().splitlines()]
+        for row in records:
+            assert row['schema_version'] == 1  # Default JSONL remains v1.
+            assert row['wall_time_seconds'] >= 0
+            row.pop('wall_time_seconds')
+        return records
+
+    run('--leela-write-plan=plan.json', '--leela-shard-count=2')
+    run('--leela-jsonl=serial.jsonl')
+    serial = rows('serial.jsonl')
+    # Pin every identity field, not just a count or aggregate score. In
+    # particular, __init__.py executes as identity_pkg, never identity_pkg.__init__.
+    assert serial == [
+        dict(schema_version=1, mutant_id=i, file_path=str(target),
+             module_name='identity_pkg', lineno=line, col_offset=4,
+             original_op='expr', replacement_op='None', verdict='killed')
+        for i, line in enumerate((4, 7))
+    ]
+    shards = []
+    for i in range(2):
+        output = f'initializer-shard{i}.jsonl'
+        run('--leela-plan=plan.json', f'--leela-shard={i}/2', f'--leela-jsonl={output}')
+        assert rows(output) == [serial[i]]
+        assert (pytester.path / (output + '.receipt.json')).is_file()
+        shards.append(output)
+    verified = subprocess.run(
+        [sys.executable, '-m', 'pytest_leela.shard', 'plan.json', *shards],
+        cwd=pytester.path, capture_output=True, text=True, timeout=5,
+    )
+    assert verified.returncode == 0, verified.stdout + verified.stderr
+    assert json.loads(verified.stdout) == {'killed': 2, 'survived': 0, 'error': 0}

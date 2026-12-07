@@ -215,6 +215,51 @@ def describe_Engine_run():
         assert result.killed >= 1
         assert result.wall_time_seconds > 0
 
+    @pytest.mark.parametrize("package", ["identity_pkg", "identity_pkg.nested"])
+    def it_applies_initializer_mutations_to_the_package_identity(
+        tmp_path, monkeypatch, package
+    ):
+        # Minimized from the historical cachetools.__init__ mis-targeting:
+        # a real package import must execute the mutant, not the original.
+        package_dir = tmp_path
+        for part in package.split("."):
+            package_dir /= part
+            package_dir.mkdir()
+            (package_dir / "__init__.py").write_text("")
+        target = package_dir / "__init__.py"
+        target.write_text(
+            "from .sibling import VALUE\n\n"
+            "def value():\n"
+            "    return VALUE\n"
+        )
+        (package_dir / "sibling.py").write_text("VALUE = 7\n")
+        # Keep inner pytest node IDs independent of parent configuration.
+        (tmp_path / "pytest.ini").write_text("[pytest]\n")
+        test_dir = tmp_path / "checks"
+        test_dir.mkdir()
+        (test_dir / "test_identity.py").write_text(
+            f"import {package} as subject\n"
+            "import sys\n\n"
+            "def test_value():\n"
+            f"    assert subject is sys.modules[{package!r}]\n"
+            f"    assert subject.__package__ == {package!r}\n"
+            "    assert subject.__spec__.submodule_search_locations is not None\n"
+            "    assert subject.value() == 7\n"
+        )
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.syspath_prepend(str(tmp_path))
+
+        result = Engine(
+            use_types=False, use_coverage=False, enabled_categories=["return"]
+        ).run([str(target)], str(test_dir))
+
+        assert result.total_mutants == result.mutants_tested == 1
+        [verdict] = result.results
+        assert verdict.mutant.point.module_name == package
+        assert verdict.mutant.replacement_op == "None"
+        assert verdict.status == "killed"
+        assert verdict.verified_killing_test == "checks/test_identity.py::test_value"
+
     def it_reports_wall_time_as_positive(tmp_path, monkeypatch):
         target = tmp_path / "eng_t2.py"
         target.write_text("def noop():\n    return 1\n")

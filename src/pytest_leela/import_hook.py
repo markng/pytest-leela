@@ -406,7 +406,14 @@ class MutatingFinder(importlib.abc.MetaPathFinder):
                 self.import_errors,
             )
             loader._import_failures = self._import_failures
-            return importlib.machinery.ModuleSpec(fullname, loader, origin=filename)
+            is_package = os.path.basename(filename) == "__init__.py"
+            spec = importlib.machinery.ModuleSpec(
+                fullname, loader, origin=filename, is_package=is_package
+            )
+            if is_package:
+                # Preserve relative imports and child lookup for initializers.
+                spec.submodule_search_locations = [os.path.dirname(filename)]
+            return spec
         return None
 
 
