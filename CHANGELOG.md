@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Always write JSONL schema v2 in serial and sharded runs, distinguishing
+  timeout verdicts without opt-in. Remove the JSONL version switch and v1-write
+  fallback; retain historical v1 and mixed-version shard reader support.
+
 ## 0.24.2 — 2026-12-06
 
 - Fix stale child-module references on retained application packages when Leela

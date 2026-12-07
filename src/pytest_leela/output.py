@@ -63,6 +63,19 @@ def _pct(killed: int, total: int) -> float:
     return killed / total * 100 if total > 0 else 100.0
 
 
+def reporting_counts(results: list[MutantResult]) -> dict[str, int]:
+    """Disjoint display counts, independent of historical admission/scoring."""
+    return {
+        status: sum(r.reporting_status == status for r in results)
+        for status in ("killed", "survived", "timeout", "error")
+    }
+
+
+def reporting_score(counts: dict[str, int]) -> float:
+    scored = counts["killed"] + counts["survived"]
+    return counts["killed"] / scored * 100 if scored else 0.0
+
+
 def format_terminal_report(result: RunResult) -> str:
     """Format a terminal-friendly mutation testing report."""
     lines: list[str] = []
@@ -113,20 +126,23 @@ def format_terminal_report(result: RunResult) -> str:
         basename = os.path.basename(file_path)
         file_res = file_results[file_path]
 
-        killed = sum(1 for r in file_res if r.status == "killed")
+        counts = reporting_counts(file_res)
+        killed = counts["killed"]
         errored = [r for r in file_res if r.status == "error"]
-        scored = len(file_res) - len(errored)
-        # A file whose every mutant errored has no score at all.
+        scored = killed + counts["survived"]
+        # A file with only errors/deadlines has no display score.
         pct = f"{_pct(killed, scored):.1f}%" if scored else "n/a"
 
         summary = f"  {basename:<30s} {killed}/{scored} killed ({pct})"
         if errored:
             summary += f", {len(errored)} errors"
+        if counts["timeout"]:
+            summary += f", {counts['survived']} survived, {counts['timeout']} timeouts"
         lines.append(summary)
 
-        # Show survived and errored mutants
+        # Show survivors, deadlines and errors
         for r in file_res:
-            if r.status == "killed":
+            if r.reporting_status == "killed":
                 continue
             m = r.mutant
             desc = _op_display(m.point.original_op, m.replacement_op)
@@ -137,19 +153,30 @@ def format_terminal_report(result: RunResult) -> str:
                         f"      {r.error}",
                     ]
                 )
+            elif r.reporting_status == "timeout":
+                lines.append(f"    line {m.point.lineno}: {desc:<45s} TIMEOUT")
             else:
                 lines.append(f"    line {m.point.lineno}: {desc:<45s} SURVIVED")
 
     lines.append("")
 
+    counts = reporting_counts(result.results)
+    scored = counts["killed"] + counts["survived"]
     # Overall summary
     if result.diff_base is not None and result.total_mutants == 0:
         lines.append(f"Overall: N/A (nothing to test) in {result.wall_time_seconds:.1f}s")
     else:
+        pct = "n/a" if counts["timeout"] and not scored else f"{reporting_score(counts):.1f}%"
         lines.append(
-            f"Overall: {result.killed}/{result.mutants_scored} killed "
-            f"({result.mutation_score:.1f}%) in {result.wall_time_seconds:.1f}s"
+            f"Overall: {counts['killed']}/{scored} killed "
+            f"({pct}) in {result.wall_time_seconds:.1f}s"
         )
+    if counts["timeout"]:
+        lines.append(
+            f"Outcomes: {counts['killed']} killed, {counts['survived']} survived, "
+            f"{counts['timeout']} timeouts, {counts['error']} errors"
+        )
+        lines.append("  Timeouts are excluded from the displayed score (legacy API scoring unchanged)")
     if result.errors:
         lines.append(
             f"  {len(result.errors)} mutants errored outside the tests "
@@ -167,16 +194,18 @@ def format_terminal_report(result: RunResult) -> str:
 
 
 def format_json_report(result: RunResult) -> str:
-    """Format a JSON mutation testing report."""
+    """Format display outcomes/score as JSON, not the historical API score."""
+    counts = reporting_counts(result.results)
     data = {
         "target_files": result.target_files,
         "total_mutants": result.total_mutants,
         "mutants_tested": result.mutants_tested,
         "mutants_pruned": result.mutants_pruned,
-        "killed": result.killed,
+        "killed": counts["killed"],
+        "timeouts": counts["timeout"],
         "survived": len(result.survived),
         "errors": len(result.errors),
-        "mutation_score": round(result.mutation_score, 2),
+        "mutation_score": round(reporting_score(counts), 2),
         "wall_time_seconds": round(result.wall_time_seconds, 2),
         "survived_mutants": [
             {

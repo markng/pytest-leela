@@ -123,17 +123,20 @@ def _result_evidence(plan: Plan, index: int, path: Path) -> dict[str, object]:
             row = json.loads(line)
             if (not isinstance(row, dict) or set(row) != {"schema_version", "mutant_id", "file_path", "module_name", "lineno",
                 "col_offset", "original_op", "replacement_op", "verdict", "wall_time_seconds"}
-                or type(row["schema_version"]) is not int or row["schema_version"] != 1
+                or type(row["schema_version"]) is not int or row["schema_version"] not in (1, 2)
                 or any(type(row[k]) is not int for k in ("mutant_id", "lineno", "col_offset"))
                 or not isinstance(row["file_path"], str) or not isinstance(row["verdict"], str)
-                or row["verdict"] not in outcomes or not _finite_time(row["wall_time_seconds"])):
-                raise ShardError("invalid shard JSONL v1 row")
+                or (row["verdict"] not in outcomes
+                    and not (row["schema_version"] == 2 and row["verdict"] == "timeout"))
+                or not _finite_time(row["wall_time_seconds"])):
+                raise ShardError("invalid shard JSONL v1/v2 row")
             file = Path(row["file_path"])
             identity = [row[k] for k in ("mutant_id", "module_name", "lineno", "col_offset", "original_op", "replacement_op")]
             expected_path = PurePosixPath(str(plan.occurrences[i][1]))
             if not file.is_absolute() or file.parts[-len(expected_path.parts):] != expected_path.parts or identity != [plan.occurrences[i][j] for j in (0, 2, 3, 4, 5, 6)]:
                 raise ShardError(f"unexpected shard JSONL identity for occurrence {i}")
-            outcomes[row["verdict"]] += 1
+            # Keep receipt/aggregate scoring compatible: deadlines still count as kills.
+            outcomes["killed" if row["verdict"] == "timeout" else row["verdict"]] += 1
     except (OSError, ValueError) as exc:
         raise ShardError(f"cannot read shard JSONL {path.name}: {exc}") from exc
     return {"schema": 1, "plan": plan.seal, "index": index, "count": plan.count,
