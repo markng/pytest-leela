@@ -99,3 +99,55 @@ def test_plan_reader_reaches_collection(plan_cli, tmp_path):
     assert run('--leela-plan=plan.json', '--leela-shard=0/1', '--leela-jsonl=events.jsonl',
                stop_after_collection=True) == (pytest.ExitCode.INTERRUPTED, [node])
     assert not (tmp_path / 'events.jsonl').exists()
+
+
+@pytest.mark.parametrize('options', [
+    ['--leela-selection-trace=trace.json'],
+    ['--leela-selection-mutant=0'],
+    ['--leela-plan=plan.json', '--leela-shard=0/1', '--leela-selection-trace=trace.json'],
+    ['--leela-plan=plan.json', '--leela-shard=0/1', '--leela-selection-trace=trace.json', '--leela-selection-mutant=-1'],
+    ['--leela-plan=plan.json', '--leela-shard=0/1', '--leela-selection-trace=trace.json', '--leela-selection-mutant=0', '--leela-jsonl=events.jsonl'],
+])
+def test_invalid_trace_options_stop_before_collection(plan_cli, tmp_path, options):
+    run, _ = plan_cli
+    assert run(*options) == (pytest.ExitCode.USAGE_ERROR, [])
+    assert not (tmp_path / 'trace.json').exists()
+    assert not (tmp_path / 'events.jsonl').exists()
+
+
+@pytest.mark.parametrize('options', [
+    ['--leela-shard=0/1', '--leela-selection-trace=trace.json', '--leela-selection-mutant=0'],
+    ['--leela-plan=plan.json', '--leela-selection-trace=trace.json', '--leela-selection-mutant=0'],
+    ['--leela-plan=plan.json', '--leela-shard=0/1', '--leela-selection-trace=trace.json', '--leela-selection-mutant=0', '--leela-write-plan=other.json'],
+    ['--leela-plan=plan.json', '--leela-shard=0/1'],
+])
+def test_incomplete_or_conflicting_reader_stops_before_collection(plan_cli, tmp_path, capsys, options):
+    run, _ = plan_cli
+    assert run(*options) == (pytest.ExitCode.USAGE_ERROR, [])
+    diagnostic = capsys.readouterr().err
+    assert ('selection trace needs' if '--leela-selection-mutant=0' in options
+            else 'requires a fresh --leela-jsonl') in diagnostic
+    assert not list(tmp_path.glob('*.json'))
+    assert not list(tmp_path.glob('*.jsonl'))
+
+
+def test_trace_zero_runs_without_events_and_reader_emits_events(plan_cli, tmp_path):
+    run, node = plan_cli
+    assert run('--leela-write-plan=plan.json', '--leela-shard-count=1') == (
+        pytest.ExitCode.OK, [node],
+    )
+    plan_bytes = (tmp_path / 'plan.json').read_bytes()
+    reader = ('--leela-plan=plan.json', '--leela-shard=0/1')
+    assert run(*reader, '--leela-selection-trace=trace.json', '--leela-selection-mutant=0') == (
+        pytest.ExitCode.OK, [node],
+    )
+    trace = json.loads((tmp_path / 'trace.json').read_text())
+    assert trace['occurrence'] == json.loads(plan_bytes)['occurrences'][0]
+    assert trace['selected_test_ids'] == [node]
+    assert trace['executed'] is False
+    assert not list(tmp_path.glob('*.jsonl'))
+    assert not list(tmp_path.glob('*.receipt.json'))
+    assert run(*reader, '--leela-jsonl=events.jsonl') == (pytest.ExitCode.OK, [node])
+    events = [json.loads(line) for line in (tmp_path / 'events.jsonl').read_text().splitlines()]
+    assert events and all(event['verdict'] == 'killed' for event in events)
+    assert (tmp_path / 'plan.json').read_bytes() == plan_bytes
