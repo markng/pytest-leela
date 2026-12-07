@@ -68,8 +68,9 @@ def _module_name_from_path(file_path: str) -> str:
         rel = os.path.relpath(abs_path)
     if rel.endswith(".py"):
         rel = rel[:-3]
-    # An initializer executes as its package, never as pkg.__init__.
-    if os.path.basename(rel) == "__init__":
+    # Strip the initializer only when a package component precedes it.
+    # A standalone __init__.py is imported as the ordinary module __init__.
+    if os.path.basename(rel) == "__init__" and os.path.dirname(rel):
         rel = os.path.dirname(rel)
     return rel.replace(os.sep, ".")
 
