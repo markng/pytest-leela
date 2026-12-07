@@ -63,13 +63,14 @@ def _module_name_from_path(file_path: str) -> str:
         candidates.sort(reverse=True)
         base = candidates[0][1]
         rel = os.path.relpath(abs_path, base)
-        if rel.endswith(".py"):
-            rel = rel[:-3]
-        return rel.replace(os.sep, ".")
-    # Fallback: CWD-relative
-    rel = os.path.relpath(abs_path)
+    else:
+        # Fallback: CWD-relative
+        rel = os.path.relpath(abs_path)
     if rel.endswith(".py"):
         rel = rel[:-3]
+    # An initializer executes as its package, never as pkg.__init__.
+    if os.path.basename(rel) == "__init__":
+        rel = os.path.dirname(rel)
     return rel.replace(os.sep, ".")
 
 
