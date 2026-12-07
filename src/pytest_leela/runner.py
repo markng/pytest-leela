@@ -9,6 +9,7 @@ import math
 import ntpath  # noqa: F401 — keep in sys.modules (see engine.py comment)
 import os
 import posixpath  # noqa: F401 — same as ntpath
+import signal
 import site
 import sys
 import threading
@@ -257,6 +258,46 @@ def _clear_user_modules(scope: ProjectModuleScope | None = None) -> None:
     """
     for name in (scope or ProjectModuleScope()).module_names():
         _evict_module(name)
+
+
+@contextlib.contextmanager
+def _interrupt_blocked_run(
+    seconds: float | None, event: threading.Event,
+) -> Generator[None, None, None]:
+    """Back up the cooperative timer with a main-thread interrupt.
+
+    Give pytest one second to stop at the next protocol boundary before
+    interrupting a blocked test (notably Condition.wait). Keep this in-process:
+    controls and confirmations depend on the same plugin and interpreter state.
+    Never steal an alarm owned by the caller. Without POSIX interval timers,
+    outside the main thread, or with a caller-owned alarm, leave the existing
+    cooperative timer/plugin in charge. Those fallback contexts cannot interrupt
+    a blocked test and do not provide a hard execution cap.
+    """
+    if seconds is None:
+        yield
+        return
+    if (
+        not hasattr(signal, "setitimer")
+        or threading.current_thread() is not threading.main_thread()
+    ):
+        yield
+        return
+    if signal.getitimer(signal.ITIMER_REAL) != (0.0, 0.0):
+        yield
+        return
+
+    def interrupt(signum: int, frame: Any) -> None:
+        event.set()
+        raise SystemExit("leela: mutant timeout")
+
+    previous = signal.signal(signal.SIGALRM, interrupt)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, seconds + 1.0)
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0.0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 class _TimeoutPlugin:
@@ -669,6 +710,7 @@ class InnerSession:
         # Set up per-mutant timeout to prevent infinite loops from
         # control-flow mutations (e.g. break→continue).
         timer: threading.Timer | None = None
+        timeout_seconds: float | None = None
         if self.test_times is not None and self.test_ids:
             total_expected = sum(self.test_times.get(t, 1.0) for t in self.test_ids)
             timeout_seconds = max(2 * total_expected + 1.0, 5.0)
@@ -689,6 +731,7 @@ class InnerSession:
             with (
                 contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(io.StringIO()),
+                _interrupt_blocked_run(timeout_seconds, self.timed_out),
             ):
                 self.exit_code = pytest.main(self._args(), plugins=plugins)
         except KeyboardInterrupt:
