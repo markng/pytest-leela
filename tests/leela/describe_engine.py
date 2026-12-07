@@ -669,6 +669,9 @@ def describe_Engine_mutant_timing():
         assert list(remaining) == []
         (recorded,) = result.results
         assert recorded.status == status
+        assert recorded.error == (
+            "pytest crashed: RuntimeError: boom" if status == "error" else None
+        )
         assert recorded.killing_test == killing_test
         assert recorded.time_seconds == inner_seconds
         assert recorded.wall_time_seconds == wall_seconds
@@ -676,7 +679,7 @@ def describe_Engine_mutant_timing():
         assert events == [
             MutationProgress("baseline", 0, 1, 0),
             MutationProgress("mutation", 0, 1, 0, recorded.mutant),
-            MutantTiming(recorded.mutant, status, wall_seconds),
+            MutantTiming(recorded.mutant, status, wall_seconds, recorded.error),
             MutationProgress("done", 1, 1, 0),
         ]
 
