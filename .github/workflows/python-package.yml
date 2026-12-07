@@ -76,10 +76,35 @@ jobs:
     - name: Test with pytest
       run: |
         pytest
+    # Cache ordering hints only, never mutation verdicts or the whole pytest cache.
+    - name: Restore mutation order hints
+      id: order-hints
+      uses: actions/cache/restore@v4
+      with:
+        path: .pytest_cache/d/leela/order-v2.json
+        key: leela-order-v2-${{ runner.os }}-py${{ matrix.python-version }}-${{ github.sha }}
+        restore-keys: |
+          leela-order-v2-${{ runner.os }}-py${{ matrix.python-version }}-
+    - name: Report mutation order hint cache status
+      env:
+        EXACT_HIT: ${{ steps.order-hints.outputs.cache-hit }}
+        MATCHED_KEY: ${{ steps.order-hints.outputs.cache-matched-key }}
+      run: |
+        echo "Order hints: exact-hit=${EXACT_HIT:-false}, matched-key=${MATCHED_KEY:-none (miss)}"
+        # The self-check step's Actions duration and pytest summary report timing.
     - name: Mutation testing (self-check)
       run: |
         python -c "
         targets = [f for f in __import__('glob').glob('src/pytest_leela/*.py')
                    if not f.endswith('__init__.py')]
         print(' '.join(f'--target {t}' for t in sorted(targets)))
-        " | xargs pytest --leela
+        " | xargs pytest --leela --leela-optimize-order
+    - name: Save mutation order hints (trusted main only)
+      if: >-
+        success() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        steps.order-hints.outputs.cache-hit != 'true' &&
+        hashFiles('.pytest_cache/d/leela/order-v2.json') != ''
+      uses: actions/cache/save@v4
+      with:
+        path: .pytest_cache/d/leela/order-v2.json
+        key: ${{ steps.order-hints.outputs.cache-primary-key }}
