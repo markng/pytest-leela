@@ -3764,6 +3764,34 @@ def describe_child_module_eviction():
         assert vars(parent)["child"] is child
         assert lookups == []
 
+    @pytest.mark.parametrize("location", ["stdlib", "application"])
+    def it_only_detaches_application_children_at_the_live_interpreter_boundary(
+        tmp_path, location
+    ):
+        import json.decoder
+        from pytest_leela.module_bindings import detach_owned_child
+
+        # Use the imported boundary, not runpy: import-time mutations must
+        # affect this test too. A private package keeps even the red case
+        # from damaging the interpreter's real stdlib bindings.
+        parent = types.ModuleType("_live_boundary")
+        parent.__path__ = []
+        child = types.ModuleType("_live_boundary.child")
+        child.__file__ = (
+            json.decoder.__file__ if location == "stdlib"
+            else str(tmp_path / "app" / "child.py")
+        )
+        parent.child = child
+        unrelated = parent.unrelated = object()
+
+        detach_owned_child(child.__name__, child, parent)
+
+        if location == "stdlib":
+            assert vars(parent)["child"] is child
+        else:
+            assert "child" not in vars(parent)
+        assert parent.unrelated is unrelated
+
     @pytest.mark.parametrize("root_alias", [False, True])
     @pytest.mark.parametrize("location", ["runtime", "sibling", "nested_source"])
     def it_normalizes_filesystem_aliases_at_the_ownership_boundary(
