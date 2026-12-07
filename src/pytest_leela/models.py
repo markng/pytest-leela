@@ -107,6 +107,13 @@ class MutantResult:
             )
 
     @property
+    def reporting_status(self) -> Literal["killed", "survived", "timeout", "error"]:
+        """Display-only outcome; legacy status/scoring deliberately stay unchanged."""
+        if self.killed and self.killing_test == "<timeout>":
+            return "timeout"
+        return self.status
+
+    @property
     def status(self) -> MutantStatus:
         """``"killed"``, ``"survived"`` or ``"error"``."""
         if self.killed:

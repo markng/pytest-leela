@@ -300,7 +300,8 @@ def test_jsonl_cli_timeout_opt_in_end_to_end(pytester, format_flag, version, sha
     result = run(*flags, "--leela-jsonl=events.jsonl")
     assert result.ret == 0
     assert all(path.read_bytes() == source for path, source in sources.items())
-    assert "Overall: 1/1 killed" in result.stdout.str()
+    assert "Overall: 0/0 killed (n/a)" in result.stdout.str()
+    assert "Outcomes: 0 killed, 0 survived, 1 timeouts, 0 errors" in result.stdout.str()
     path = pytester.path / "events.jsonl"
     row, = [json.loads(line) for line in path.read_text().splitlines()]
     assert row["schema_version"] == version

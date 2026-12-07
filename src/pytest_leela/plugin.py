@@ -407,7 +407,7 @@ class LeelaPlugin:
             point = mutant.point
             return (
                 f"id={mutant.mutant_id} {point.file_path!r}:{point.lineno}:{point.col_offset} "
-                f"{point.original_op} -> {mutant.replacement_op}: {timing.status} "
+                f"{point.original_op} -> {mutant.replacement_op}: {'timeout' if timing.timed_out else timing.status} "
                 f"({timing.wall_time_seconds:.3f}s wall time)"
             )
 
