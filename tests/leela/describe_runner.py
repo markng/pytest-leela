@@ -3766,14 +3766,22 @@ def describe_child_module_eviction():
 
     @pytest.mark.parametrize("location", ["stdlib", "application"])
     def it_only_detaches_application_children_at_the_live_interpreter_boundary(
-        tmp_path, location
+        tmp_path, monkeypatch, location
     ):
         import json.decoder
+        import pytest_leela.module_bindings
+
+        # A fresh normal import both records coverage of the import-time
+        # root predicate and goes through Leela's mutation hook. Merely using
+        # the cached module kills this mutant in an unfiltered run but is not
+        # selected for line 33; runpy records that line but bypasses the hook.
+        # Restore both registry and package binding after this test.
+        monkeypatch.delitem(sys.modules, "pytest_leela.module_bindings")
+        monkeypatch.delattr(pytest_leela, "module_bindings")
         from pytest_leela.module_bindings import detach_owned_child
 
-        # Use the imported boundary, not runpy: import-time mutations must
-        # affect this test too. A private package keeps even the red case
-        # from damaging the interpreter's real stdlib bindings.
+        # A private package keeps even the red case from damaging the
+        # interpreter's real stdlib bindings.
         parent = types.ModuleType("_live_boundary")
         parent.__path__ = []
         child = types.ModuleType("_live_boundary.child")
