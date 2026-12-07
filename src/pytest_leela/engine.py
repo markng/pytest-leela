@@ -63,11 +63,13 @@ def _module_name_from_path(file_path: str) -> str:
         candidates.sort(reverse=True)
         base = candidates[0][1]
         rel = os.path.relpath(abs_path, base)
-        if rel.endswith(".py"):
-            rel = rel[:-3]
-        return rel.replace(os.sep, ".")
-    # Fallback: CWD-relative
-    rel = os.path.relpath(abs_path)
+    else:
+        # Fallback: CWD-relative
+        rel = os.path.relpath(abs_path)
+    # Initializers are imported under the package name, not pkg.__init__.
+    # A standalone __init__.py has no package component to remove.
+    if rel.endswith(os.sep + "__init__.py"):
+        rel = os.path.dirname(rel)
     if rel.endswith(".py"):
         rel = rel[:-3]
     return rel.replace(os.sep, ".")
