@@ -98,9 +98,10 @@ def test_jsonl_versioned_field_set_and_legacy_timing_constructor(verdict):
     }
 
 
+@pytest.mark.parametrize("receipt_schemas", [(1, 1), (2, 2), (1, 2), (2, 1)])
 @pytest.mark.parametrize("formats", [(1, 1), (2, 2), (1, 2), (2, 1)])
-def test_shards_accept_old_and_new_deadlines_without_changing_receipts(
-    tmp_path, formats,
+def test_shards_accept_old_and_new_deadlines(
+    tmp_path, formats, receipt_schemas,
 ):
     points = [
         MutationPoint(str(tmp_path / "subject.py"), "subject", n + 2, 4, "BinOp", "Add", None)
@@ -122,10 +123,16 @@ def test_shards_accept_old_and_new_deadlines_without_changing_receipts(
         if formats[index] == 1:
             _make_historical_v1(path)
         evidence = _result_evidence(plan, index, path)
-        assert evidence["outcomes"] == {"killed": 2, "survived": 0, "error": 0}
+        assert evidence["outcomes"] == {"killed": 2 if formats[index] == 1 else 0,
+                                        "timeout": 2 if formats[index] == 2 else 0,
+                                        "survived": 0, "error": 0}
+        if receipt_schemas[index] == 1:
+            evidence["schema"] = 1
+            evidence["outcomes"]["killed"] += evidence["outcomes"].pop("timeout")
         _write_object(receipt_path(path), evidence)
         outputs.append(path)
-    expected = {"killed": 4, "survived": 0, "error": 0}
+    expected = {"killed": 2 * formats.count(1), "timeout": 2 * formats.count(2),
+                "survived": 0, "error": 0}
     assert verify_results(plan, outputs) == expected
     assert verify_results(plan, outputs[::-1]) == expected
     # Receipt order is immaterial, but within-shard completion order is strict.
@@ -308,7 +315,7 @@ def test_jsonl_cli_timeout_mandatory_end_to_end(pytester, sharded, real_deadline
     if sharded:
         from pytest_leela.shard import _load_plan
         plan = _load_plan(pytester.path / "plan.json")
-        assert verify_results(plan, [path]) == {"killed": 1, "survived": 0, "error": 0}
+        assert verify_results(plan, [path]) == {"killed": 0, "survived": 0, "timeout": 1, "error": 0}
     else:
         assert (pytester.path / "report.html").exists()
 
