@@ -138,10 +138,16 @@ class ProjectModuleScope:
         subclassing the old copy of a re-imported mixin). Their package
         ancestors stay loaded too, preserving parent/child module identity.
         """
+        # The interpreter's entry-point module cannot be re-imported by
+        # name. Cold debugger startup (pdb -> rlcompleter -> __main__)
+        # needs the original sentinel even when its script lives in cwd.
+        # Do not traverse its references: ordinary project dependencies
+        # must still be evicted to pick up mutations.
         project = {
             name
             for name, mod in list(sys.modules.items())
-            if mod is not None
+            if name != "__main__"
+            and mod is not None
             and (f := getattr(mod, "__file__", None)) is not None
             and self.contains(f)
             and not name.startswith(_KEEP_PREFIXES)
