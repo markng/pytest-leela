@@ -37,6 +37,9 @@ def pytest_configure(config):
     shard = getattr(plugin, '_shard', None)
     if shard is None:
         raise ValueError('probe requires the real serial-verification or shard machinery')
+    from scripts.baseline_observer import active, install
+    if active is not None:
+        install(config, active)
     original = Shard.resolve
 
     def resolve(self, files, modules, mutants, test_ids, selectors, times):
@@ -98,14 +101,8 @@ def run(root, output, targets=None, tests=None, require_hosted=False, timeout=48
                            or platform.python_version() != '3.13.18'):
         raise ValueError('requires GitHub-hosted Python 3.13.18')
     plan = output / 'plan.json'
-    # Keep the watchdog descriptor open independently of pytest's fd capture.
-    # Only Python frames are dumped (no locals or environment values).
-    pytest_with_stacks = (
-        'import faulthandler, runpy, sys; '
-        'stacks = open(sys.argv.pop(1), "x"); '
-        f'faulthandler.dump_traceback_later({stack_interval!r}, repeat=True, file=stacks); '
-        'runpy.run_module("pytest", run_name="__main__")'
-    )
+    # Dedicated-file sampling is independent of pytest's faulthandler timer.
+    pytest_with_stacks = 'from scripts.baseline_observer import launch; launch()'
     base = ['-p', 'scripts.targeted_host_probe', '--leela']
     for target in targets or [str(p.relative_to(root)) for p in
                               sorted((root / 'src/pytest_leela').glob('*.py'))
@@ -118,7 +115,7 @@ def run(root, output, targets=None, tests=None, require_hosted=False, timeout=48
     for lane in ('planner', 'serial', 'planned-0', 'planned-1'):
         snapshot = output / f'{lane}.selectors.json'
         stacks = output / f'{lane}.stacks.log'
-        args = [sys.executable, '-c', pytest_with_stacks, str(stacks)] + base + [
+        args = [sys.executable, '-c', pytest_with_stacks, str(stacks), str(stack_interval), str(timeout)] + base + [
             '--host-selector-output', str(snapshot)]
         if lane == 'planner':
             args += ['--leela-write-plan', str(plan), '--leela-shard-count', '2']

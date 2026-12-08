@@ -47,6 +47,20 @@ def describe_targeted_host_probe():
             receipt = json.loads((output / f'{lane}.execution.json').read_text())
             assert receipt['stack_file'] == stacks.name
             assert receipt['stack_sha256'] == hashlib.sha256(stacks.read_bytes()).hexdigest()
+        assert snapshots[0]['test_ids'] == [
+            'test_calc.py::describe_value::it_adds_two_to_one',
+            'test_calc.py::describe_value::it_adds_two_to_two',
+        ]
+        for lane in ('planner', 'serial', 'planned-0', 'planned-1'):
+            rows = [json.loads(line) for line in (output / f'{lane}.stacks.log').read_text().splitlines()]
+            for stage in ('initial', 'baseline'):
+                starts = [r['node'] for r in rows if r['event'] == 'node-start' and r['stage'] == stage]
+                assert starts == snapshots[0]['test_ids']
+                calls = [r['outcome'] for r in rows if r['event'] == 'node-report'
+                         and r['stage'] == stage and r['phase'] == 'call']
+                assert calls == ['passed', 'passed']
+            assert any(r['event'] == 'baseline-end' for r in rows)
+            assert rows[-1]['event'] == 'observer-stop'
         assert snapshots[1]['effective_times'] == snapshots[1]['live_times']
         assert snapshots[2]['effective_times'] == snapshots[0]['effective_times']
         env = dict(os.environ, PROBE_REVERSE='1')
@@ -70,7 +84,7 @@ def describe_targeted_host_probe():
         with pytest.raises(FileExistsError):
             probe.run(root, output, targets=['calc.py'])
 
-    def it_retains_watchdog_stacks_outside_capture_after_a_subprocess_timeout(tmp_path):
+    def it_retains_sampler_stacks_after_real_nested_pytest_cancellation_and_baseline_timeout(tmp_path):
         root = tmp_path / 'fixture'
         root.mkdir()
         subprocess.run(['git', 'init', '-q', str(root)], check=True)
@@ -79,14 +93,31 @@ def describe_targeted_host_probe():
                         '-qm', 'fixture'], check=True)
         (root / 'calc.py').write_text('def value(x):\n    return x + 2\n')
         (root / 'pytest.ini').write_text('[pytest]\npythonpath=.\n')
+        (root / 'nested_case.py').write_text(
+            'def describe_nested_failure():\n'
+            '    def it_triggers_exception_interact():\n'
+            '        assert False\n')
         (root / 'test_wait.py').write_text(
-            'import os, time\n'
+            'import os, sys, time, faulthandler, pytest\n'
             'from pathlib import Path\n'
             'def describe_captured_wait():\n'
             '    def it_waits_under_capture(request):\n'
-            '        assert request.config.getoption("capture") == "fd"\n'
-            '        assert not os.isatty(2)\n'
-            '        os.write(2, b"CAPTURE_ONLY_MARKER")\n'
+            '        if request.config.pluginmanager.hasplugin("scripts.targeted_host_probe"):\n'
+            '            return  # Initial collection/run finishes; hang only in baseline.\n'
+            '        assert request.config.getoption("capture") == "sys"\n'
+            '        original = faulthandler.cancel_dump_traceback_later\n'
+            '        def cancelled():\n'
+            '            with Path("cancelled").open("a") as marker:\n'
+            '                marker.write(sys._getframe(1).f_code.co_name + "\\n")\n'
+            '            original()\n'
+            '        faulthandler.cancel_dump_traceback_later = cancelled\n'
+            '        try:\n'
+            '            result = pytest.main(["nested_case.py", "-p", "no:leela", "-q"])\n'
+            '            assert result == 1\n'
+            '        finally:\n'
+            '            faulthandler.cancel_dump_traceback_later = original\n'
+            '        assert Path("cancelled").exists()\n'
+            '        print("CAPTURE_ONLY_MARKER")\n'
             '        Path("entered").touch()\n'
             '        time.sleep(60)\n')
         output = tmp_path / 'evidence'
@@ -96,7 +127,15 @@ def describe_targeted_host_probe():
         assert (root / 'entered').exists()
         stacks = output / 'planner.stacks.log'
         stack_bytes = stacks.read_bytes()
-        assert b'Timeout (' in stack_bytes
+        rows = [json.loads(line) for line in stack_bytes.splitlines()]
+        assert any(row['event'] == 'baseline-start' for row in rows)
+        assert any(row['event'] == 'node-start' and row['stage'] == 'baseline'
+                   and 'it_waits_under_capture' in row['node'] for row in rows)
+        assert 'pytest_exception_interact' in (root / 'cancelled').read_text()
+        samples = [row for row in rows if row['event'] == 'main-thread-stack'
+                   and any(f['function'] == 'it_waits_under_capture' for f in row['frames'])]
+        assert len(samples) >= 2
+        assert samples[-1]['elapsed'] > samples[0]['elapsed']
         assert b'it_waits_under_capture' in stack_bytes
         assert b'CAPTURE_ONLY_MARKER' not in stack_bytes
         log = (output / 'planner.log').read_bytes()
