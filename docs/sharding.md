@@ -51,3 +51,44 @@ and fingerprint. It then stops before mutant dispatch. Existing paths, plan
 mismatches and unassigned IDs are rejected. Do not combine it with JSONL output
 or plan writing. The sidecar's `executed: false` is not a mutation verdict,
 completion receipt, or evidence of historical run parity.
+
+## Opt-in hosted proof (not a required gate)
+
+`.github/workflows/hosted-shard-proof.yml` is a separate experiment, triggered
+manually or on `work/cd06f3be-hosted-shards`. It does not replace or rename any
+`Python package` checks, enable sharding by default, or change publishing.
+It uses the current checkout, Python 3.13, the locked dev/Django dependencies
+in an external environment, and the existing self-check's **complete target
+set and test suite**. Ordering optimization is deliberately absent because the
+existing plan protocol rejects it; this experiment is not proof of parity with
+the required optimized self-check.
+
+One planner uploads one sealed two-way plan. One reference job runs ordinary
+unsharded serial pytest, then both planned shards sequentially. Two matrix jobs
+consume the identical artifact, one shard per independently scheduled
+`ubuntu-latest` runner. Each shard still uses Leela's unchanged inner serial
+pytest execution, coverage selection, clean baseline and timeout rules. There
+is no same-guest multiprocessing, CPU pinning, xdist, target splitting or cache
+of verdicts. The reference costs additional work; wall-time speedup is not an
+acceptance criterion or a promise.
+
+`scripts/hosted_shard_proof.py` verifies existing byte-bound completion receipts
+and every planned occurrence, and compares exact per-ID identities/verdicts
+across all three modes. Its additional execution receipts record the commit,
+plan hash, command, run/attempt/job, runner/boot identity, CPU affinity, Python,
+exit code, timestamps and monotonic elapsed time. The hosted verifier rejects
+local evidence, shared worker boots/names, missing evidence and zero observed
+worker overlap. Overlap uses hosted wall clocks, not a cross-VM monotonic clock;
+it includes ordinary tests/baselines, not just mutant dispatch. Inspect raw logs
+and Actions job timestamps as well. Checksums are integrity checks, not signed
+attestations. Independent hosted VMs do not guarantee identical physical hosts
+or freedom from hypervisor contention.
+
+Artifacts retain raw JSONL, Leela receipts, execution receipts, logs, the plan
+and `comparison.json` (counts, per-ID disagreements, durations and overlap).
+Survivors are valid evidence, not incomplete execution. Timeouts remain a
+**distinct verdict**, never parity with a kill, regardless of the existing
+receipt score totals. No receipt/schema change is made here (#92 is separate).
+A failed/partial job cannot be accepted just because pytest returned 1.
+A green result applies only to that commit, environment and run; it is not
+historical full timed parity, optimized-order parity, or a release authorization.
