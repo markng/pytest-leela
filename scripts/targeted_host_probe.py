@@ -98,7 +98,18 @@ def run(root, output, targets=None, tests=None, require_hosted=False, timeout=48
                            or platform.python_version() != '3.13.18'):
         raise ValueError('requires GitHub-hosted Python 3.13.18')
     plan = output / 'plan.json'
-    base = [sys.executable, '-m', 'pytest', '-p', 'scripts.targeted_host_probe', '--leela']
+    # This branch-only probe can stall before Leela reaches any mutant.
+    # Periodic Python stacks preserve the last wait even on subprocess timeout.
+    # faulthandler prints stack frames, not locals or environment values.
+    pytest_with_stacks = (
+        'import faulthandler, runpy; '
+        'faulthandler.dump_traceback_later(45, repeat=True); '
+        'runpy.run_module("pytest", run_name="__main__")'
+    )
+    base = [
+        sys.executable, '-c', pytest_with_stacks,
+        '-p', 'scripts.targeted_host_probe', '--leela',
+    ]
     for target in targets or [str(p.relative_to(root)) for p in
                               sorted((root / 'src/pytest_leela').glob('*.py'))
                               if p.name != '__init__.py']:
