@@ -91,25 +91,22 @@ def compare(snapshots):
             'limitation': 'No mutant verdicts, historical parity, or causal attribution.'}
 
 
-def run(root, output, targets=None, tests=None, require_hosted=False, timeout=480):
+def run(root, output, targets=None, tests=None, require_hosted=False, timeout=480, stack_interval=45):
     root, output = Path(root).resolve(), Path(output).resolve()
     output.mkdir(parents=True, exist_ok=False)
     if require_hosted and (os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'
                            or platform.python_version() != '3.13.18'):
         raise ValueError('requires GitHub-hosted Python 3.13.18')
     plan = output / 'plan.json'
-    # This branch-only probe can stall before Leela reaches any mutant.
-    # Periodic Python stacks preserve the last wait even on subprocess timeout.
-    # faulthandler prints stack frames, not locals or environment values.
+    # Keep the watchdog descriptor open independently of pytest's fd capture.
+    # Only Python frames are dumped (no locals or environment values).
     pytest_with_stacks = (
-        'import faulthandler, runpy; '
-        'faulthandler.dump_traceback_later(45, repeat=True); '
+        'import faulthandler, runpy, sys; '
+        'stacks = open(sys.argv.pop(1), "x"); '
+        f'faulthandler.dump_traceback_later({stack_interval!r}, repeat=True, file=stacks); '
         'runpy.run_module("pytest", run_name="__main__")'
     )
-    base = [
-        sys.executable, '-c', pytest_with_stacks,
-        '-p', 'scripts.targeted_host_probe', '--leela',
-    ]
+    base = ['-p', 'scripts.targeted_host_probe', '--leela']
     for target in targets or [str(p.relative_to(root)) for p in
                               sorted((root / 'src/pytest_leela').glob('*.py'))
                               if p.name != '__init__.py']:
@@ -120,7 +117,9 @@ def run(root, output, targets=None, tests=None, require_hosted=False, timeout=48
     snapshots = []
     for lane in ('planner', 'serial', 'planned-0', 'planned-1'):
         snapshot = output / f'{lane}.selectors.json'
-        args = base + ['--host-selector-output', str(snapshot)]
+        stacks = output / f'{lane}.stacks.log'
+        args = [sys.executable, '-c', pytest_with_stacks, str(stacks)] + base + [
+            '--host-selector-output', str(snapshot)]
         if lane == 'planner':
             args += ['--leela-write-plan', str(plan), '--leela-shard-count', '2']
         elif lane == 'serial':
@@ -145,6 +144,8 @@ def run(root, output, targets=None, tests=None, require_hosted=False, timeout=48
             raise
         finally:
             receipt['elapsed_seconds'] = time.monotonic() - started
+            receipt['stack_file'] = stacks.name
+            receipt['stack_sha256'] = hashlib.sha256(stacks.read_bytes()).hexdigest() if stacks.exists() else None
             receipt['log_sha256'] = hashlib.sha256((output / f'{lane}.log').read_bytes()).hexdigest()
             receipt['plan_sha256'] = hashlib.sha256(plan.read_bytes()).hexdigest() if plan.exists() else None
             receipt['snapshot_sha256'] = hashlib.sha256(snapshot.read_bytes()).hexdigest() if snapshot.exists() else None
