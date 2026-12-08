@@ -16,7 +16,11 @@ spec.loader.exec_module(proof)
 
 
 @pytest.fixture
-def evidence(tmp_path):
+def evidence(tmp_path, monkeypatch):
+    # These subprocesses run sequentially on one host, even when pytest runs in CI.
+    for name in ('GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GITHUB_JOB',
+                 'RUNNER_NAME', 'RUNNER_ENVIRONMENT'):
+        monkeypatch.delenv(name, raising=False)
     root = tmp_path / 'checkout'
     root.mkdir()
     subprocess.run(['git', 'init', '-q', str(root)], check=True)
