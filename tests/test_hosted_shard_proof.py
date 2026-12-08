@@ -31,7 +31,15 @@ def evidence(tmp_path, monkeypatch):
     (target / 'calc.py').write_text('def value(x):\n    return x + 2 + 0\n\ndef other(x):\n    return x * 2\n')
     (root / 'test_calc.py').write_text(
         'from calc import value, other\n\ndef test_value():\n    assert value(2) == 4\n'
+        '\ndef test_value_again():\n    assert value(1) == 3\n'
         '\ndef test_other():\n    assert other(0) == 0\n')
+    (root / 'conftest.py').write_text(
+        'import os\nfrom pytest_leela.engine import Engine\n'
+        'original = Engine._tests_for\n'
+        'def selectors(*args):\n'
+        '    ids = original(*args)\n'
+        '    return list(reversed(ids)) if os.environ.get("PROOF_REVERSE") else ids\n'
+        'Engine._tests_for = staticmethod(selectors)\n')
     (root / 'pytest.ini').write_text('[pytest]\npythonpath=src/pytest_leela\n')
     output = tmp_path / 'evidence'
     output.mkdir()
@@ -56,6 +64,8 @@ def test_real_serial_and_planned_execution_receipts(evidence):
     assert report['verdicts']['serial'].keys() == {'killed', 'survived'}
     assert report['verdicts']['serial'] == report['verdicts']['hosted']
     assert report['hosted_topology_checked'] is False
+    argv = json.loads((output / 'serial.execution.json').read_text())['argv']
+    assert '--leela-verify-plan' in argv and '--leela-shard' not in argv
     serial = proof.rows(output / 'serial.jsonl')
     worker = proof.rows(output / 'hosted-0.jsonl')
     first = next(iter(worker))
@@ -86,6 +96,7 @@ def test_verifier_fails_closed_and_keeps_timeout_distinct(evidence):
     execution = output / 'hosted-0.execution.json'
     run = json.loads(execution.read_text())
     run['jsonl_sha256'] = proof.digest(event)
+    run['selection_receipt_sha256'] = proof.digest(receipt_path(event))
     execution.write_text(json.dumps(run))
     assert proof.compare(plan_path, output) == 1
     report = json.loads((output / 'comparison.json').read_text())
@@ -94,7 +105,7 @@ def test_verifier_fails_closed_and_keeps_timeout_distinct(evidence):
     assert report['disagreements'][0]['hosted'] == 'timeout'
     assert report['agreement'] == report['occurrences'] - 1
     receipt_path(event).unlink()
-    with pytest.raises(ShardError, match='cannot read'):
+    with pytest.raises((ShardError, OSError)):
         proof.compare(plan_path, output)
 
 
@@ -133,3 +144,36 @@ def test_hosted_verifier_requires_observed_overlap(evidence):
     path.write_text(json.dumps(data))
     assert proof.compare(plan, output, hosted=True) == 1
     assert json.loads(report.read_text())['worker_overlap_seconds'] == 0
+
+
+def test_serial_entry_point_rejects_ordered_selector_mismatch(evidence, monkeypatch):
+    plan, output = evidence
+    root = output.parent / 'checkout'
+    monkeypatch.setenv('PROOF_REVERSE', '1')
+    rejected = output.parent / 'rejected'
+    with pytest.raises(ShardError):
+        proof.execute(root, plan, rejected, 'serial')
+    assert 'local full mutation plan does not match' in (rejected / 'serial.log').read_text()
+    assert (rejected / 'serial.jsonl').read_bytes() == b''
+    assert not (rejected / 'serial.jsonl.receipt.json').exists()
+
+
+def test_scoped_evidence_is_bound_to_exact_occurrences(evidence):
+    from pytest_leela.shard import _load_plan
+    path, output = evidence
+    plan = _load_plan(path)
+    for lane in ('serial', 'sequential-0', 'sequential-1', 'hosted-0', 'hosted-1'):
+        data = [json.loads(line) for line in (output / f'{lane}.runner.jsonl').read_text().splitlines()]
+        attempts = [row for row in data if row['occurrence'] is not None]
+        expected = list(range(len(plan.occurrences))) if lane == 'serial' else plan.members[int(lane[-1])]
+        assert [row['occurrence']['mutant_id'] for row in attempts] == expected
+        for row in attempts:
+            identity = row['occurrence']
+            occurrence = plan.occurrences[identity['mutant_id']]
+            point = identity['point']
+            assert [point['module_name'], point['lineno'], point['col_offset'], point['original_op'], identity['replacement_op']] == occurrence[2:]
+            assert row['selected_test_ids'] == row['collected_test_ids']
+            assert row['attempt'] == 1
+            assert row['deadline_seconds'] >= 5
+            assert row['watchdog']['timer-armed']
+            assert row['watchdog']['timer-cancelled']

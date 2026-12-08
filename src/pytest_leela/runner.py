@@ -312,9 +312,19 @@ def _clear_user_modules(scope: ProjectModuleScope | None = None) -> None:
         _evict_module(name)
 
 
+def _notify_watchdog(observe: Callable[[str], None] | None, path: str) -> None:
+    """Diagnostics must never alter execution, even for BaseException failures."""
+    if observe is not None:
+        try:
+            observe(path)
+        except BaseException:
+            pass
+
+
 @contextlib.contextmanager
 def _interrupt_blocked_run(
     seconds: float | None, event: threading.Event,
+    observe: Callable[[str], None] | None = None,
 ) -> Generator[None, None, None]:
     """Back up the cooperative timer with a main-thread interrupt.
 
@@ -327,25 +337,30 @@ def _interrupt_blocked_run(
     a blocked test and do not provide a hard execution cap.
     """
     if seconds is None:
+        _notify_watchdog(observe, "disabled")
         yield
         return
     if (
         not hasattr(signal, "setitimer")
         or threading.current_thread() is not threading.main_thread()
     ):
+        _notify_watchdog(observe, "alarm-unavailable")
         yield
         return
     if signal.getitimer(signal.ITIMER_REAL) != (0.0, 0.0):
+        _notify_watchdog(observe, "caller-owned-alarm")
         yield
         return
 
     def interrupt(signum: int, frame: Any) -> None:
         event.set()
+        _notify_watchdog(observe, "alarm-interrupt")
         raise SystemExit("leela: mutant timeout")
 
     previous = signal.signal(signal.SIGALRM, interrupt)
     try:
         signal.setitimer(signal.ITIMER_REAL, seconds + 1.0)
+        _notify_watchdog(observe, "alarm-armed")
         yield
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0.0)
@@ -355,11 +370,13 @@ def _interrupt_blocked_run(
 class _TimeoutPlugin:
     """Pytest plugin that aborts the run when a timeout event fires."""
 
-    def __init__(self, event: threading.Event) -> None:
+    def __init__(self, event: threading.Event, observe: Callable[[str], None] | None = None) -> None:
         self.event = event
+        self.observe = observe
 
     def pytest_runtest_protocol(self, item: Any, nextitem: Any) -> None:
         if self.event.is_set():
+            _notify_watchdog(self.observe, "protocol-abort")
             raise SystemExit("leela: mutant timeout")
 
 
@@ -380,11 +397,53 @@ def _failure_evidence(phase: str, nodeid: str, exc: BaseException) -> _FailureEv
     return _FailureEvidence(phase, nodeid, fingerprint, diagnostic)
 
 
+class _RunnerPhasePlugin:
+    """Private phase observation, registered only when evidence is requested."""
+
+    def __init__(self, collector: _ResultCollector) -> None:
+        self.collector = collector
+
+    def pytest_collection(self, session: Any) -> None:
+        self.collector.phase = "collection"
+
+    def pytest_collectstart(self, collector: Any) -> None:
+        self.collector.last_nodeid = collector.nodeid
+
+    def pytest_collection_finish(self, session: Any) -> None:
+        self.collector.collected_ids = [item.nodeid for item in session.items]
+        self.collector.phase = "between-tests"
+
+    @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+    def pytest_runtest_setup(self, item: Any) -> Generator[None, Any, None]:
+        self.collector.last_nodeid, self.collector.phase = item.nodeid, "setup"
+        yield
+
+    @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+    def pytest_runtest_call(self, item: Any) -> Generator[None, Any, None]:
+        self.collector.last_nodeid, self.collector.phase = item.nodeid, "call"
+        yield
+
+    @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+    def pytest_runtest_teardown(self, item: Any) -> Generator[None, Any, None]:
+        self.collector.last_nodeid, self.collector.phase = item.nodeid, "teardown"
+        yield
+        self.collector.phase = "between-tests"
+
+    @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+    def pytest_sessionfinish(self, session: Any) -> Generator[None, Any, None]:
+        self.collector.phase = "session-teardown"
+        yield
+        self.collector.phase = "finished"
+
+
 class _ResultCollector:
     """Minimal pytest plugin to collect test results."""
 
     def __init__(self, timed_out: threading.Event | None = None) -> None:
         self.timed_out = timed_out
+        self.phase = "initialization"
+        self.last_nodeid: str | None = None
+        self.collected_ids: list[str] = []
         self.passed: list[str] = []
         self.failed: list[str] = []
         self.errors: list[str] = []
@@ -686,6 +745,14 @@ class InnerSession:
         self.exit_code: int = pytest.ExitCode.OK
         self.crash: str | None = None
         self.elapsed = 0.0
+        from pytest_leela.runner_evidence import enabled
+
+        self.capture_evidence = enabled()
+        self.timeout_seconds: float | None = None
+        self.watchdog: dict[str, Any] = {}
+        self.deadline_snapshot: dict[str, Any] | None = None
+        self.runner_thread_id: int | None = None
+        self.runner_thread_is_main: bool | None = None
 
     @property
     def import_errors(self) -> list[str]:
@@ -752,9 +819,44 @@ class InnerSession:
             for mod_name, mod_obj in _STDLIB_PATH_MODULES.items():
                 sys.modules.setdefault(mod_name, mod_obj)
         self.elapsed = time.monotonic() - start
+        from pytest_leela.runner_evidence import write_attempt
+
+        try:
+            write_attempt(self)
+        except BaseException:
+            # This private sidecar is observational, never a runner verdict.
+            pass
         return self
 
+    def _observe_watchdog(self, path: str) -> None:
+        if not self.capture_evidence:
+            return
+        self.watchdog[path] = True
+        if path in ("alarm-interrupt", "timer-fired") and self.deadline_snapshot is None:
+            self.deadline_snapshot = {
+                "phase": self.collector.phase,
+                "nodeid": self.collector.last_nodeid,
+                "first_killer": self.collector.failed[0] if self.collector.failed else None,
+            }
+            frame = sys._current_frames().get(self.runner_thread_id or 0)
+            stack = []
+            try:
+                for _ in range(32):
+                    if frame is None:
+                        break
+                    stack.append([frame.f_globals.get("__name__"), frame.f_code.co_name, frame.f_lineno])
+                    frame = frame.f_back
+            finally:
+                del frame
+            self.deadline_snapshot["stack"] = stack
+
+    def _deadline(self) -> None:
+        self.timed_out.set()
+        _notify_watchdog(self._observe_watchdog, "timer-fired")
+
     def _run_pytest(self) -> None:
+        self.runner_thread_id = threading.get_ident()
+        self.runner_thread_is_main = threading.current_thread() is threading.main_thread()
         # Snapshot sys.meta_path and sys.modules right BEFORE the inner
         # pytest.main() call.  Each inner run adds its own hooks
         # (AssertionRewritingHook, etc.) and imports modules.  Without
@@ -775,13 +877,17 @@ class InnerSession:
         if self.test_times is not None and self.test_ids:
             total_expected = sum(self.test_times.get(t, 1.0) for t in self.test_ids)
             timeout_seconds = max(2 * total_expected + 1.0, 5.0)
-            timer = threading.Timer(timeout_seconds, self.timed_out.set)
+            self.timeout_seconds = timeout_seconds
+            timer = threading.Timer(timeout_seconds, self._deadline)
             timer.daemon = True
+            _notify_watchdog(self._observe_watchdog, "timer-armed")
             timer.start()
 
         plugins: list[Any] = [self.collector]
+        if self.capture_evidence:
+            plugins.append(_RunnerPhasePlugin(self.collector))
         if timer is not None:
-            plugins.append(_TimeoutPlugin(self.timed_out))
+            plugins.append(_TimeoutPlugin(self.timed_out, self._observe_watchdog))
         if self.finder is not None:
             plugins.append(_PreferMutationFinder(self.finder))
         if self.optimize_order and self.test_ids and (self.ordering_times or self.preferred_test):
@@ -792,7 +898,7 @@ class InnerSession:
             with (
                 contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(io.StringIO()),
-                _interrupt_blocked_run(timeout_seconds, self.timed_out),
+                _interrupt_blocked_run(timeout_seconds, self.timed_out, self._observe_watchdog),
             ):
                 self.exit_code = pytest.main(self._args(), plugins=plugins)
         except KeyboardInterrupt:
@@ -806,6 +912,7 @@ class InnerSession:
         finally:
             if timer is not None:
                 timer.cancel()
+                _notify_watchdog(self._observe_watchdog, "timer-cancelled")
 
             # Restore meta_path: removes hooks that inner pytest.main()
             # added (AssertionRewritingHook etc.).  The saved snapshot

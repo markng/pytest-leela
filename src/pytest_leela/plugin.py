@@ -97,6 +97,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption("--leela-write-plan", metavar="PATH", help="Write a shared mutation plan without running mutants")
     group.addoption("--leela-selection-trace", metavar="PATH", help="Write one verified selector sidecar, without running mutants")
     group.addoption("--leela-selection-mutant", type=int, metavar="ID", help="Occurrence ID for --leela-selection-trace")
+    group.addoption("--leela-verify-plan", metavar="PATH", help="Verify ordinary serial selectors against a shared plan; keep live timings")
+    group.addoption("--leela-runner-evidence", metavar="PATH", help="Opt-in scoped runner evidence JSONL (exclusive creation)")
     group.addoption("--leela-shard-count", type=int, metavar="N", help="Bind a new plan to N shards")
     group.addoption("--leela-plan", metavar="PATH", help="Read a shared mutation plan for a shard")
     group.addoption("--leela-shard", metavar="INDEX/COUNT", help="Run one zero-based shard using --leela-plan")
@@ -120,19 +122,32 @@ def _shard_options(config: pytest.Config) -> Shard | None:
     write, read, part = (config.getoption(k, default=None) for k in (
         "leela_write_plan", "leela_plan", "leela_shard"
     ))
+    verify = config.getoption("leela_verify_plan", default=None)
     count_for_plan = config.getoption("leela_shard_count", default=None)
     trace = config.getoption("leela_selection_trace", default=None)
     mutant = config.getoption("leela_selection_mutant", default=None)
     tracing = trace is not None or mutant is not None
     if tracing and (trace is None or mutant is None or mutant < 0 or read is None or part is None or write is not None or config.getoption("leela_jsonl", default=None) is not None):
         raise pytest.UsageError("selection trace needs --leela-plan, --leela-shard, --leela-selection-trace and nonnegative --leela-selection-mutant, without JSONL or plan writing")
-    if write is None and read is None and part is None and count_for_plan is None:
+    if write is None and read is None and part is None and count_for_plan is None and verify is None:
         return None
     if any(config.getoption(k, default=None) for k in (
         "skill", "diff", "leela_optimize_order", "leela_benchmark", "leela_html",
         "collectonly", "setuponly", "setupplan", "numprocesses",
     )) or config.getoption("dist", default="no") != "no":
         raise pytest.UsageError("Leela sharding needs a serial ordinary run without diff, optimize-order, benchmark or HTML")
+    if verify is not None:
+        if any(v is not None for v in (write, read, part, count_for_plan)) or tracing:
+            raise pytest.UsageError("--leela-verify-plan cannot be combined with shard options")
+        if config.getoption("leela_jsonl", default=None) is None:
+            raise pytest.UsageError("--leela-verify-plan requires --leela-jsonl")
+        from pytest_leela.shard import _load_plan
+        try:
+            count = _load_plan(Path(verify)).count
+        except ShardError as exc:
+            raise pytest.UsageError(str(exc)) from exc
+        return Shard(Path(verify), config.rootpath.resolve(), count=count,
+                     config_path=config.inipath, serial=True)
     if write is not None and read is None and part is None and count_for_plan is not None and count_for_plan > 0:
         if config.getoption("leela_jsonl", default=None) is not None:
             raise pytest.UsageError("--leela-write-plan does not emit mutant events")
@@ -428,7 +443,11 @@ class LeelaPlugin:
                 assert events_path is not None
                 if os.path.lexists(receipt_path(Path(events_path))):
                     raise ShardError("shard completion receipt already exists")
-            with open_mutant_events(events_path) as events:
+            from pytest_leela.runner_evidence import evidence_stream
+
+            with open_mutant_events(events_path) as events, evidence_stream(
+                self.config.getoption("leela_runner_evidence", default=None)
+            ):
                 if not target_files:
                     if self._shard is not None:
                         raise ShardError("no mutation targets")

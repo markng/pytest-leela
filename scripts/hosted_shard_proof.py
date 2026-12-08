@@ -42,7 +42,11 @@ def execute(root, plan_path, output, lane):
     receipt_path = output / f'{lane}.execution.json'
     if event_path.exists() or receipt_path.exists():
         raise ShardError('execution evidence already exists')
-    args = pytest_args(root) + ['--leela-jsonl', str(event_path.resolve())]
+    diagnostics = output / f'{lane}.runner.jsonl'
+    args = pytest_args(root) + ['--leela-jsonl', str(event_path.resolve()),
+                                '--leela-runner-evidence', str(diagnostics.resolve())]
+    if lane == 'serial':
+        args += ['--leela-verify-plan', str(plan_path.resolve())]
     if lane != 'serial':
         index = int(lane.rsplit('-', 1)[1])
         args += ['--leela-plan', str(plan_path.resolve()), '--leela-shard', f'{index}/{plan.count}']
@@ -68,12 +72,18 @@ def execute(root, plan_path, output, lane):
         'started': started, 'finished': time.time(),
         'elapsed_seconds': time.monotonic() - tick, 'returncode': result.returncode,
         'jsonl_sha256': digest(event_path) if event_path.exists() else None,
+        'runner_sha256': digest(diagnostics) if diagnostics.exists() else None,
+        'selection_receipt_sha256': digest(Path(str(event_path) + '.receipt.json'))
+            if Path(str(event_path) + '.receipt.json').exists() else None,
     }
     write(receipt_path, receipt)
     if result.returncode not in (0, 1):
         raise ShardError(f'{lane}: pytest exited {result.returncode}')
     if lane == 'serial':
-        _result_evidence(replace(plan, count=1, members=[list(range(len(plan.occurrences)))]), 0, event_path)
+        from pytest_leela.shard import _read_object, receipt_path as completion_path
+        expected = _result_evidence(replace(plan, count=1, members=[list(range(len(plan.occurrences)))]), 0, event_path)
+        if _read_object(completion_path(event_path)) != expected:
+            raise ShardError('invalid serial selection completion receipt')
     else:
         from pytest_leela.shard import _read_object, receipt_path as completion_path
         completion = _read_object(completion_path(event_path))
@@ -97,6 +107,8 @@ def compare(plan_path, evidence, hosted=False):
                 or receipt['lane'] != lane or receipt['plan'] != plan.seal
                 or receipt['plan_sha256'] != digest(plan_path)
                 or receipt['jsonl_sha256'] != digest(path)
+                or receipt['runner_sha256'] != digest(evidence / f'{lane}.runner.jsonl')
+                or receipt['selection_receipt_sha256'] != digest(Path(str(path) + '.receipt.json'))
                 or receipt['returncode'] not in (0, 1)
                 or receipt['finished'] < receipt['started']
                 or receipt['elapsed_seconds'] < 0):
@@ -107,8 +119,11 @@ def compare(plan_path, evidence, hosted=False):
             raise ShardError(f'execution {key} mismatch')
     for kind in ('sequential', 'hosted'):
         verify_results(plan, [evidence / f'{kind}-{i}.jsonl' for i in range(plan.count)])
-    _result_evidence(replace(plan, count=1, members=[list(range(len(plan.occurrences)))]),
-                     0, evidence / 'serial.jsonl')
+    from pytest_leela.shard import _read_object, receipt_path as completion_path
+    expected_serial = _result_evidence(replace(plan, count=1, members=[list(range(len(plan.occurrences)))]),
+                                       0, evidence / 'serial.jsonl')
+    if _read_object(completion_path(evidence / 'serial.jsonl')) != expected_serial:
+        raise ShardError('invalid serial selection completion receipt')
     workers = [receipts[f'hosted-{i}'] for i in range(plan.count)]
     if hosted:
         if any(r['runner_environment'] != 'github-hosted' or r['run_id'] == 'local' for r in receipts.values()):

@@ -92,3 +92,59 @@ receipt score totals. No receipt/schema change is made here (#92 is separate).
 A failed/partial job cannot be accepted just because pytest returned 1.
 A green result applies only to that commit, environment and run; it is not
 historical full timed parity, optimized-order parity, or a release authorization.
+
+## Serial selector binding and private runner evidence
+
+The hosted proof's serial lane now uses `--leela-verify-plan PATH` together
+with `--leela-jsonl PATH`. This is **verification-only ordinary serial**, not
+shard `0/1`: it reconstructs and verifies the same full fingerprint (including
+collected test order and each occurrence's ordered selectors), runs every
+occurrence without partitioning, and retains its own live coverage timings.
+A selector mismatch aborts before mutant dispatch; it does not switch serial
+to the planner's tests or sealed deadlines. Successful completion writes the
+existing byte-bound receipt with one member group containing all occurrences.
+Shard lanes still use the sealed timings. Public event/receipt schemas and
+ordinary commands without these flags are unchanged.
+
+`--leela-runner-evidence PATH` exclusively creates a separate, flushed JSONL
+sidecar. It is opt-in, not part of the public mutant-event schema. The hosted
+proof requests it for every execution lane and binds its bytes and the completion
+receipt bytes into the execution receipt. Each completed inner attempt includes:
+
+- exact occurrence ID and full mutation identity, attempt number, and whether
+  the attempt was mutated (clean controls retain the enclosing occurrence);
+- requested ordered selectors and actual collected item order;
+- last node ID/phase, first observed call-phase killer, computed deadline,
+  deadline event state, exit/crash and elapsed time;
+- cooperative timer arm/fire/cancel, protocol abort, alarm arm/interrupt, or
+  disabled/unavailable/caller-owned alarm paths;
+- a snapshot at the first deadline of phase/node/first killer and the main
+  thread's module/function/line stack, without locals or source contents.
+
+Collection, setup, call (including a blocked test wait), test teardown and session
+teardown are distinct phases. Later cleanup cannot overwrite the deadline
+snapshot. A deadline does not erase a previously observed call failure: the
+verdict stays `killed`, but the sidecar still records the later deadline. A
+failure caused by the interrupt itself is not a first killer. Attempts for
+baseline work outside a mutation have a null occurrence. Files contain local
+paths and operational diagnostics: retain privately with run artifacts, not in
+Git. A worker that never returns cannot produce a completed-attempt record;
+missing completion evidence remains a failure, not a timeout verdict. Caller-owned
+alarms and non-main-thread/non-POSIX execution still have no hard interrupt cap.
+
+### Review checkpoint for Pith cd06f3be-887c-4221-87ea-1baf8436217a
+
+This repairs the proof entry point on base `5fcf022`, not the unexplained hosted
+kill/timeout divergence. The reported historical 32/1302 disagreements and
+occurrences #423/#980 are not resolved by local passing replays. No hosted rerun
+or release is authorized by these tests. After review, the next real proof is a
+fresh full plan on the repaired commit, ordinary verification-only serial,
+both sequential shards, and both independently hosted shards, followed by the
+existing exact-occurrence/verdict comparison. Retain the plan, completion and
+execution receipts, private runner sidecars and job evidence outside Git.
+Check selector verification/completion first; for each disagreement compare the
+exact occurrence identity, selected/collected order, first killer, deadline
+basis (live serial versus sealed shards), deadline phase/stack and watchdog
+path. New code changes the self-check target set: do not assume old numeric IDs
+identify the same occurrence, or reuse the old plan against changed sources.
+A small fixture or a single-mutant replay is seam coverage, not hosted parity.
