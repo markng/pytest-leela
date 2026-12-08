@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.25.1 — Unreleased
+
+### Fixed
+
+- Prevent false mutation survivors when Django registry retention keeps package
+  parents alive: automatically attached test and application children are no
+  longer treated as intentional initializer dependencies. Preserve real
+  initializer references, transitive registry dependencies and model identity,
+  with conservative retention when initializer source is unavailable. (#88)
+- Resolve filesystem aliases when protecting interpreter-owned module bindings
+  (including Homebrew/macOS paths), and correctly handle project checkouts
+  beneath directories named `site-packages` or `dist-packages`. (#77)
+
 ## 0.25.0 — Unreleased
 
 ### Changed
