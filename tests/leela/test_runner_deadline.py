@@ -57,6 +57,8 @@ def test_condition_wait_mutant_times_out_and_next_mutant_runs(pytester):
                 ProjectModuleScope, run_control, run_tests_for_mutant,
             )
 
+            from pytest_leela.runner_evidence import evidence_stream, occurrence_scope
+
             def test_real_runner_deadline():
                 target = Path("deadline_target.py").resolve()
                 source = target.read_text()
@@ -78,15 +80,16 @@ def test_condition_wait_mutant_times_out_and_next_mutant_runs(pytester):
                 progress.write_text(json.dumps({"baseline": "passed", "results": records}))
                 children_before = {p.pid for p in multiprocessing.active_children()}
                 for mutant, test_id in zip(mutants, ids):
-                    result = run_tests_for_mutant(
-                        mutant,
-                        {"deadline_target": source},
-                        {"deadline_target": str(target)},
-                        test_ids=[test_id],
-                        # Exercise the real 5s cooperative timer plus 1s interrupt grace.
-                        test_times={test_id: 0.01},
-                        scope=scope,
-                    )
+                    with evidence_stream(f"attempt-{mutant.mutant_id}.jsonl"), occurrence_scope(mutant):
+                        result = run_tests_for_mutant(
+                            mutant,
+                            {"deadline_target": source},
+                            {"deadline_target": str(target)},
+                            test_ids=[test_id],
+                            # Exercise the real 5s cooperative timer plus 1s interrupt grace.
+                            test_times={test_id: 0.01},
+                            scope=scope,
+                        )
                     assert {p.pid for p in multiprocessing.active_children()} == children_before
                     records.append({
                         "id": mutant.mutant_id,
@@ -134,6 +137,16 @@ def test_condition_wait_mutant_times_out_and_next_mutant_runs(pytester):
         "killing_test": "test_deadline_subject.py::test_increment",
         "error": None, "tests_run": 1,
     }
+    attempt = json.loads((pytester.path / "attempt-64.jsonl").read_text())
+    assert attempt["occurrence"]["mutant_id"] == 64
+    assert attempt["runner_thread_is_main"] is True
+    assert len(attempt["deadline_snapshot"]["stack"]) <= 32
+    assert attempt["deadline_seconds"] == 5
+    assert attempt["timed_out"] and attempt["first_killer"] is None
+    assert attempt["deadline_snapshot"]["phase"] == "call"
+    assert attempt["deadline_snapshot"]["nodeid"] == "test_deadline_subject.py::test_cached"
+    assert any(frame[:2] == ["threading", "wait"] for frame in attempt["deadline_snapshot"]["stack"])
+    assert attempt["watchdog"]["alarm-interrupt"]
 
 
 def test_interrupt_deadline_restores_handler_on_unrelated_exception():
@@ -370,3 +383,84 @@ def test_fallback_delivers_callers_alarm_without_marking_timeout():
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0.0)
         signal.signal(signal.SIGALRM, previous)
+
+
+def test_snapshot_uses_executing_worker_and_caps_stack(monkeypatch):
+    import threading
+    from pytest_leela import runner
+
+    session = runner.InnerSession(None, ["test_worker"], None, runner.ProjectModuleScope())
+    session.capture_evidence = True
+    entered, release = threading.Event(), threading.Event()
+    errors = []
+
+    def worker_stack_marker(depth):
+        if depth:
+            return worker_stack_marker(depth - 1)
+        entered.set()
+        assert release.wait(3)
+        return 0
+
+    def run():
+        try:
+            session._run_pytest()
+        except BaseException as exc:
+            errors.append(exc)
+
+    monkeypatch.setattr(runner.pytest, "main", lambda *a, **kw: worker_stack_marker(40))
+    worker = threading.Thread(target=run)
+    worker.start()
+    try:
+        assert entered.wait(3)
+        session._deadline()
+        assert session.timed_out.is_set()
+        assert session.runner_thread_id == worker.ident
+        assert session.runner_thread_is_main is False
+        stack = session.deadline_snapshot["stack"]
+        assert len(stack) == 32
+        assert any(frame[:2] == [__name__, "worker_stack_marker"] for frame in stack)
+        assert all(len(frame) == 3 and isinstance(frame[2], int) for frame in stack)
+    finally:
+        release.set()
+        worker.join(3)
+    assert not worker.is_alive()
+    assert not errors
+
+
+@pytest.mark.parametrize("failure", [RuntimeError, SystemExit, KeyboardInterrupt])
+def test_observer_failure_cannot_replace_deadline_or_verdict(monkeypatch, failure):
+    import threading
+    from pytest_leela import runner, runner_evidence
+
+    session = runner.InnerSession(None, ["test_observer"], None, runner.ProjectModuleScope())
+    paths = []
+
+    def broken(path):
+        paths.append(path)
+        if path == "timer-fired":
+            assert session.timed_out.is_set()
+        raise failure("observer failed")
+
+    monkeypatch.setattr(session, "_observe_watchdog", broken)
+    session._deadline()
+    assert session.timed_out.is_set()
+    with pytest.raises(SystemExit, match="leela: mutant timeout"):
+        runner._TimeoutPlugin(session.timed_out, broken).pytest_runtest_protocol(None, None)
+    event = threading.Event()
+    if hasattr(signal, "setitimer") and signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0):
+        previous = signal.getsignal(signal.SIGALRM)
+        with pytest.raises(SystemExit, match="leela: mutant timeout"):
+            with runner._interrupt_blocked_run(5, event, broken):
+                signal.getsignal(signal.SIGALRM)(signal.SIGALRM, None)
+        assert event.is_set()
+        assert signal.getsignal(signal.SIGALRM) == previous
+        assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
+    with pytest.raises(ValueError, match="original verdict"):
+        with runner._interrupt_blocked_run(None, event, broken):
+            raise ValueError("original verdict")
+    monkeypatch.setattr(session, "_evict", lambda: None)
+    monkeypatch.setattr(session, "_run_pytest", lambda: None)
+    monkeypatch.setattr(runner_evidence, "write_attempt", lambda session: broken("write"))
+    assert session.run() is session
+    assert session.crash is None
+    assert "timer-fired" in paths and "protocol-abort" in paths

@@ -237,10 +237,11 @@ class Engine:
             )
             if shard.write:
                 raise PlanWritten
-            all_mutants = all_mutants[shard.index::shard.count]
-            mutant_test_ids = mutant_test_ids[shard.index::shard.count]
-            runnable = total_mutants = len(all_mutants)
-            total_pruned = 0
+            if not shard.serial:
+                all_mutants = all_mutants[shard.index::shard.count]
+                mutant_test_ids = mutant_test_ids[shard.index::shard.count]
+                runnable = total_mutants = len(all_mutants)
+                total_pruned = 0
 
         # 10. Run each mutant
         results: list[MutantResult] = []
@@ -270,18 +271,21 @@ class Engine:
             preferred_test = hints.get(key, test_ids) if hints is not None else None
             # Time the whole runner call, excluding hint I/O and fingerprinting.
             mutant_start = time.monotonic() if on_mutant_timing is not None else 0.0
-            result = run_tests_for_mutant(
-                mutant,
-                target_sources,
-                module_to_file,
-                test_ids=test_ids,
-                test_dir=test_dir,
-                known_user_modules=known_user_modules,
-                test_times=test_times,
-                scope=scope,
-                optimize_order=ordering_enabled,
-                preferred_test=preferred_test,
-            )
+            from pytest_leela.runner_evidence import occurrence_scope
+
+            with occurrence_scope(mutant):
+                result = run_tests_for_mutant(
+                    mutant,
+                    target_sources,
+                    module_to_file,
+                    test_ids=test_ids,
+                    test_dir=test_dir,
+                    known_user_modules=known_user_modules,
+                    test_times=test_times,
+                    scope=scope,
+                    optimize_order=ordering_enabled,
+                    preferred_test=preferred_test,
+                )
             if on_mutant_timing is not None:
                 elapsed = time.monotonic() - mutant_start
                 result.wall_time_seconds = elapsed

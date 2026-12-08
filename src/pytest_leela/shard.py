@@ -9,7 +9,7 @@ import math
 import os
 import platform
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from importlib.metadata import distributions
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
@@ -179,12 +179,16 @@ class Shard:
     config_path: Path | None = None
     trace_path: Path | None = None
     trace_mutant: int | None = None
+    serial: bool = False
     _plan: Plan | None = field(default=None, init=False, repr=False)
 
     def complete(self, path: Path) -> None:
         if self._plan is None:
             raise ShardError("cannot complete an unverified shard")
-        _write_object(receipt_path(path), _result_evidence(self._plan, self.index, path))
+        plan = self._plan
+        if self.serial:
+            plan = replace(plan, count=1, members=[list(range(len(plan.occurrences)))])
+        _write_object(receipt_path(path), _result_evidence(plan, self.index, path))
 
     def resolve(
         self,
@@ -202,7 +206,7 @@ class Shard:
         if len(modules) != len(files):
             raise ShardError("shards do not support duplicate target module names")
         all_ids = set(test_ids)
-        if any(not ids or not all_ids.issuperset(ids) for ids in selectors):
+        if len(selectors) != len(mutants) or any(not ids or not all_ids.issuperset(ids) for ids in selectors):
             raise ShardError("shards require explicit per-mutant selectors")
 
         def file_identity(path: str) -> tuple[str, str]:
@@ -268,7 +272,7 @@ class Shard:
                     "executed": False,
                 })
                 raise SelectionTraceWritten
-            return plan.times
+            return times if self.serial else plan.times
         except (OSError, ValueError, OverflowError) as exc:
             raise ShardError(f"cannot use shared mutation plan: {exc}") from exc
 
