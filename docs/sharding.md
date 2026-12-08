@@ -148,3 +148,10 @@ basis (live serial versus sealed shards), deadline phase/stack and watchdog
 path. New code changes the self-check target set: do not assume old numeric IDs
 identify the same occurrence, or reuse the old plan against changed sources.
 A small fixture or a single-mutant replay is seam coverage, not hosted parity.
+
+### Bounded follow-up while #98 remains unmerged
+
+For Pith cd06f3be's branch-only, same-host selector-first diagnostic, see
+[targeted hosted preflight](targeted-host-preflight.md). It executes no self-check
+mutants and is not the full proof described above or a replacement for original
+verified receipts.

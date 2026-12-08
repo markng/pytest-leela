@@ -1,0 +1,30 @@
+# Branch-only diagnostic. No required check or production workflow edits.
+name: Targeted host selector preflight
+on:
+  push:
+    branches: [work/cd06f3be-targeted-host-trace]
+permissions:
+  contents: read
+jobs:
+  selectors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.18'
+      - name: Locked external environment
+        run: |
+          python -m pip install uv==0.11.19
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/leela-env" uv sync --locked --extra dev --extra django
+          echo "$RUNNER_TEMP/leela-env/bin" >> "$GITHUB_PATH"
+      - name: Compare real selectors on this single host (no mutant dispatch)
+        run: python scripts/targeted_host_probe.py --evidence "$RUNNER_TEMP/selector-proof" --require-hosted
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: targeted-selector-preflight
+          path: ${{ runner.temp }}/selector-proof
+          if-no-files-found: error
+          retention-days: 7
