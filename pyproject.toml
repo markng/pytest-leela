@@ -7,7 +7,7 @@ name = "pytest-leela"
 version = "0.25.2"
 description = "Type-aware mutation testing for Python — fast, opinionated, pytest-native"
 requires-python = ">=3.12"
-readme = "README.md"
+readme = {file = "PYPI_README.md", content-type = "text/markdown"}
 license = "MIT"
 authors = [{ name = "Mark Ng", email = "mark@roaming-panda.com" }]
 keywords = ["pytest", "mutation-testing", "testing", "quality", "type-aware"]
