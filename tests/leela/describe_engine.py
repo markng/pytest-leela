@@ -679,7 +679,10 @@ def describe_Engine_mutant_timing():
         assert events == [
             MutationProgress("baseline", 0, 1, 0),
             MutationProgress("mutation", 0, 1, 0, recorded.mutant),
-            MutantTiming(recorded.mutant, status, wall_seconds, recorded.error),
+            MutantTiming(
+                recorded.mutant, status, wall_seconds, error=recorded.error,
+                timed_out=killing_test == "<timeout>",
+            ),
             MutationProgress("done", 1, 1, 0),
         ]
 

@@ -331,7 +331,8 @@ def _failure_evidence(phase: str, nodeid: str, exc: BaseException) -> _FailureEv
 class _ResultCollector:
     """Minimal pytest plugin to collect test results."""
 
-    def __init__(self) -> None:
+    def __init__(self, timed_out: threading.Event | None = None) -> None:
+        self.timed_out = timed_out
         self.passed: list[str] = []
         self.failed: list[str] = []
         self.errors: list[str] = []
@@ -379,6 +380,8 @@ class _ResultCollector:
     def pytest_exception_interact(self, node: Any, call: Any, report: Any) -> None:
         # A conftest first loaded during collection fails as a collection
         # error; pytest passes the exception here before the collect report.
+        if self.timed_out is not None and self.timed_out.is_set():
+            return
         exc = call.excinfo.value
         if isinstance(exc, ConftestImportFailure):
             nodeid = report.nodeid
@@ -407,6 +410,12 @@ class _ResultCollector:
     def pytest_runtest_logreport(self, report: Any) -> None:
         if report.when == "call":
             self.total += 1
+        # Pytest can turn the hard-deadline SystemExit into a failed report.
+        # Only reports observed before the typed deadline event are evidence
+        # of a test failure; the interrupt itself must remain a timeout kill.
+        if report.failed and self.timed_out is not None and self.timed_out.is_set():
+            return
+        if report.when == "call":
             if report.passed:
                 self.passed.append(report.nodeid)
             elif report.failed:
@@ -620,8 +629,8 @@ class InnerSession:
         self.test_times = test_times
         self.ordering_times = test_times
         self.exitfirst = exitfirst
-        self.collector = _ResultCollector()
         self.timed_out = threading.Event()
+        self.collector = _ResultCollector(self.timed_out)
         self.exit_code: int = pytest.ExitCode.OK
         self.crash: str | None = None
         self.elapsed = 0.0
@@ -827,6 +836,25 @@ class InnerSession:
         """Classify this run as a kill, a survival or an error for *mutant*."""
         collector = self.collector
         test_ids_run = collector.passed + collector.failed + collector.errors
+        # A deadline must not erase a call failure already observed. A run
+        # interrupted later is not eligible to seed an ordering hint.
+        if collector.failed and (
+            self.timed_out.is_set()
+            or (self.crash is None and collector.deliberate_exit is None)
+        ):
+            return MutantResult(
+                mutant=mutant,
+                killed=True,
+                tests_run=collector.total,
+                killing_test=collector.failed[0],
+                verified_killing_test=(
+                    collector.failed[0]
+                    if not self.timed_out.is_set() and self.error() is None else None
+                ),
+                time_seconds=self.elapsed,
+                test_ids_run=test_ids_run,
+                killing_tests=collector.failed[:],
+            )
         if self.timed_out.is_set():
             # An infinite loop introduced by the mutant, whether pytest
             # caught the timeout's SystemExit or let it escape: a real kill.
@@ -860,17 +888,6 @@ class InnerSession:
                 test_ids_run=test_ids_run,
                 killing_tests=[],
                 error=collector.deliberate_exit,
-            )
-        if collector.failed:
-            return MutantResult(
-                mutant=mutant,
-                killed=True,
-                tests_run=collector.total,
-                killing_test=collector.failed[0],
-                verified_killing_test=collector.failed[0] if self.error() is None else None,
-                time_seconds=self.elapsed,
-                test_ids_run=test_ids_run,
-                killing_tests=collector.failed[:],
             )
         inconclusive = self.inconclusive_failures()
         if inconclusive:

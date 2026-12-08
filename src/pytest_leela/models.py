@@ -75,8 +75,10 @@ class MutantTiming:
     mutant: Mutant
     status: MutantStatus
     wall_time_seconds: float
-    # Diagnostic for immediate progress logging; JSONL v1 stays unchanged.
+    # Diagnostic for immediate progress logging; excluded from JSONL.
     error: str | None = None
+    # Status remains the legacy scoring status for existing observers.
+    timed_out: bool = False
 
 
 @dataclass
@@ -105,6 +107,13 @@ class MutantResult:
             raise ValueError(
                 f"a killed mutant cannot also carry an error: {self.error!r}"
             )
+
+    @property
+    def reporting_status(self) -> Literal["killed", "survived", "timeout", "error"]:
+        """Display-only outcome; legacy status/scoring deliberately stay unchanged."""
+        if self.killed and self.killing_test == "<timeout>":
+            return "timeout"
+        return self.status
 
     @property
     def status(self) -> MutantStatus:
