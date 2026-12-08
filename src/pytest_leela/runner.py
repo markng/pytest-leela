@@ -157,11 +157,47 @@ class ProjectModuleScope:
         return frozenset(project - pinned)
 
 
+def _package_reference_names(module: types.ModuleType) -> set[str] | None:
+    """Static evidence of intentional package bindings, without executing it.
+
+    Import machinery attaches children to packages even when their initializer
+    never referenced them. Those cache links are not registry dependencies.
+    Keep names used by initializer code (including nested code), and fall back
+    to retaining all references when source is unavailable.
+    """
+    namespace = vars(module)
+    if "__path__" not in namespace:
+        return None
+    filename = namespace.get("__file__")
+    if not isinstance(filename, str):
+        return None
+    try:
+        code = compile(Path(filename).read_bytes(), filename, "exec", dont_inherit=True)
+    except (OSError, SyntaxError, ValueError):
+        return None
+    names: set[str] = set()
+    pending = [code]
+    while pending:
+        code = pending.pop()
+        names.update(code.co_names)
+        # Literal dynamic imports are intentional
+        # references too (e.g. import_module(".helpers", __name__)).
+        for constant in code.co_consts:
+            if isinstance(constant, str):
+                names.add(constant)
+                names.add(constant.rsplit(".", 1)[-1])
+            elif isinstance(constant, types.CodeType):
+                pending.append(constant)
+    return names
+
+
 def _referenced_closure(roots: frozenset[str], candidates: set[str]) -> set[str]:
     """*roots* plus every candidate module they reference, transitively.
 
     A module references another when its namespace holds that module or an
-    object (class, function) whose ``__module__`` names it.
+    object (class, function) whose ``__module__`` names it. Automatically
+    attached package children are cache links, not dependencies, unless the
+    initializer's code references their binding or full module name.
     """
     pinned = set(roots)
     frontier = list(roots)
@@ -171,7 +207,17 @@ def _referenced_closure(roots: frozenset[str], candidates: set[str]) -> set[str]
         if module_name in expanded:
             continue
         expanded.add(module_name)
-        for value in list(vars(sys.modules[module_name]).values()):
+        module = sys.modules[module_name]
+        reference_names = _package_reference_names(module)
+        for binding, value in list(vars(module).items()):
+            if (
+                isinstance(value, types.ModuleType)
+                and value.__name__ == f"{module_name}.{binding}"
+                and reference_names is not None
+                and binding not in reference_names
+                and value.__name__ not in reference_names
+            ):
+                continue
             dep = (
                 value.__name__
                 if isinstance(value, types.ModuleType)
