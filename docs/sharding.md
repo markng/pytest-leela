@@ -28,6 +28,13 @@ that fail mutation policy, and 2 for invalid or incomplete evidence. Do not use
 worker exit codes alone as proof of completion. Source locations can repeat;
 `file_path` is local to each worker.
 
+New completion receipts use schema 2. The receipt and verifier totals report
+kills, survivors, timeouts and errors separately. The verifier still accepts
+schema-1 receipts and validates their legacy timeout-as-kill totals, then
+recovers the separate totals from the shard JSONL. Readers of new receipts
+need schema-2 support. Mutation scoring, deadlines, gates and exit behavior
+are unchanged.
+
 Use a regular checkout without symlinked project directories and with its Python
 environment outside the checkout. The fingerprint includes local `.py` files,
 effective Leela config, pytest config, platform and dependency versions. It does
