@@ -3612,6 +3612,51 @@ def describe_child_module_eviction():
                 if name == "_child_eviction" or name.startswith("_child_eviction."):
                     sys.modules.pop(name, None)
 
+    @pytest.mark.parametrize("ancestor", ["site-packages", "dist-packages"])
+    @pytest.mark.parametrize("eviction", ["full", "fast", "target"])
+    def it_reimports_project_children_below_a_package_named_ancestor(
+        tmp_path, monkeypatch, ancestor, eviction
+    ):
+        from pytest_leela.import_hook import clear_target_modules
+
+        project = tmp_path / ancestor / "project"
+        package = project / "_ancestor_eviction"
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text("")
+        (package / "models.py").write_text("class Registered: pass\n")
+        (package / "child.py").write_text("VALUE = 'fresh'\n")
+        monkeypatch.chdir(project)
+        monkeypatch.syspath_prepend(str(project))
+        monkeypatch.setattr(
+            "pytest_leela.runner._django_apps",
+            _FakeApps(True, {"_ancestor_eviction": "_ancestor_eviction.models"}),
+        )
+        try:
+            parent = importlib.import_module("_ancestor_eviction")
+            models = importlib.import_module("_ancestor_eviction.models")
+            retired = importlib.import_module("_ancestor_eviction.child")
+            retired.VALUE = "stale"
+            scope = ProjectModuleScope(str(project))
+            assert "_ancestor_eviction.child" in scope.module_names()
+            if eviction == "target":
+                clear_target_modules(["_ancestor_eviction.child"])
+            elif eviction == "fast":
+                _clear_user_modules_fast(scope.module_names())
+            else:
+                _clear_user_modules(scope)
+
+            from _ancestor_eviction import child
+
+            assert child is not retired
+            assert child.VALUE == "fresh"
+            assert parent.child is sys.modules["_ancestor_eviction.child"] is child
+            assert sys.modules["_ancestor_eviction"] is parent
+            assert parent.models is models
+        finally:
+            for name in list(sys.modules):
+                if name == "_ancestor_eviction" or name.startswith("_ancestor_eviction."):
+                    sys.modules.pop(name, None)
+
     @pytest.mark.parametrize("entry", ["missing", "none", "different"])
     def it_preserves_attributes_that_are_not_the_evicted_child(monkeypatch, entry):
         parent = types.ModuleType("_eviction_guard")
@@ -3719,6 +3764,87 @@ def describe_child_module_eviction():
         assert vars(parent)["child"] is child
         assert lookups == []
 
+    @pytest.mark.parametrize("location", ["stdlib", "application"])
+    def it_only_detaches_application_children_at_the_live_interpreter_boundary(
+        tmp_path, monkeypatch, location
+    ):
+        import json.decoder
+        import pytest_leela.module_bindings
+
+        # A fresh normal import both records coverage of the import-time
+        # root predicate and goes through Leela's mutation hook. Merely using
+        # the cached module kills this mutant in an unfiltered run but is not
+        # selected for line 33; runpy records that line but bypasses the hook.
+        # Restore both registry and package binding after this test.
+        monkeypatch.delitem(sys.modules, "pytest_leela.module_bindings")
+        monkeypatch.delattr(pytest_leela, "module_bindings")
+        from pytest_leela.module_bindings import detach_owned_child
+
+        # A private package keeps even the red case from damaging the
+        # interpreter's real stdlib bindings.
+        parent = types.ModuleType("_live_boundary")
+        parent.__path__ = []
+        child = types.ModuleType("_live_boundary.child")
+        child.__file__ = (
+            json.decoder.__file__ if location == "stdlib"
+            else str(tmp_path / "app" / "child.py")
+        )
+        parent.child = child
+        unrelated = parent.unrelated = object()
+
+        detach_owned_child(child.__name__, child, parent)
+
+        if location == "stdlib":
+            assert vars(parent)["child"] is child
+        else:
+            assert "child" not in vars(parent)
+        assert parent.unrelated is unrelated
+
+    @pytest.mark.parametrize("root_alias", [False, True])
+    @pytest.mark.parametrize("location", ["runtime", "sibling", "nested_source"])
+    def it_normalizes_filesystem_aliases_at_the_ownership_boundary(
+        tmp_path, monkeypatch, root_alias, location
+    ):
+        import runpy
+        import sysconfig
+        from pytest_leela import module_bindings
+
+        # Model sysconfig's public path vs a Homebrew-style physical tree,
+        # in both directions. Reload only the independent boundary snapshot.
+        physical = tmp_path / "Cellar" / "Framework"
+        physical.mkdir(parents=True)
+        alias = tmp_path / "stdlib"
+        alias.symlink_to(physical, target_is_directory=True)
+        root = alias if root_alias else physical
+        file_root = physical if root_alias else alias
+        if location == "nested_source":
+            project = file_root / "site-packages" / "project"
+            filename = project / "app" / "child.py"
+        elif location == "sibling":
+            project = tmp_path / "project"
+            filename = Path(str(root) + "-extra") / "app" / "child.py"
+        else:
+            project = tmp_path / "project"
+            filename = file_root / "app" / "child.py"
+        project.mkdir(parents=True)
+        monkeypatch.chdir(project)
+        get_path = sysconfig.get_path
+        monkeypatch.setattr(
+            sysconfig, "get_path",
+            lambda name: str(root) if name in ("stdlib", "platstdlib") else get_path(name),
+        )
+        boundary = runpy.run_path(module_bindings.__file__)
+        parent = types.ModuleType("_alias_boundary")
+        parent.__path__ = []
+        child = types.ModuleType("_alias_boundary.child")
+        child.__file__ = str(filename)
+        parent.child = child
+        boundary["detach_owned_child"](child.__name__, child, parent)
+        if location == "runtime":
+            assert vars(parent)["child"] is child
+        else:
+            assert "child" not in vars(parent)
+
     @pytest.mark.parametrize("eviction", ["full", "fast"])
     def it_preserves_runtime_bindings_when_environment_selection_is_widened(
         monkeypatch, eviction
@@ -3732,8 +3858,14 @@ def describe_child_module_eviction():
         # Exercise the actual environment-root predicate mutation, with real
         # interpreter objects but a private registry. Even a failing assertion
         # must not corrupt pytest's own importlib.metadata binding.
-        project_root = os.path.dirname(sys.prefix)
+        # Model the environment subtree explicitly: Homebrew/venv prefixes
+        # need not match the stdlib's physical location. Do not rewrite the
+        # interpreter prefixes or the real module's __file__.
+        metadata_dir = os.path.dirname(os.path.abspath(metadata.__file__))
+        project_root = os.path.dirname(metadata_dir)
+        environment_roots = (os.path.join(metadata_dir, ""),)
         scope = ProjectModuleScope(project_root)
+        scope.environment_roots = environment_roots
         tree = ast.parse(inspect.getsource(ProjectModuleScope))
         predicates = [
             node for node in ast.walk(tree)
@@ -3756,6 +3888,7 @@ def describe_child_module_eviction():
         exec(compile(ast.fix_missing_locations(WidenEnvironmentSelection().visit(tree)),
                      "<widened-environment-selection>", "exec"), namespace)
         widened = namespace["ProjectModuleScope"](project_root)
+        widened.environment_roots = environment_roots
         modules = {"importlib": importlib, "importlib.metadata": metadata}
         registry = types.SimpleNamespace(modules=modules)
         monkeypatch.setattr(runner, "sys", registry)
@@ -3767,6 +3900,7 @@ def describe_child_module_eviction():
                 _clear_user_modules(widened)
             else:
                 _clear_user_modules_fast(widened.module_names())
+            assert "importlib.metadata" not in modules
             # Reinstating cache entries alone cannot repair a detached binding.
             modules["importlib.metadata"] = metadata
             assert vars(importlib)["metadata"] is metadata
