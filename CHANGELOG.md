@@ -1,13 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.25.2 — 2026-12-08
 
 ### Fixed
 
 - Preserve the interpreter's original `__main__` module during project-module
   isolation so cold debugger startup can import it through `rlcompleter`.
   Ordinary project dependencies referenced by the entry point remain eligible
-  for eviction in both full-scan and precomputed isolation.
+  for eviction in both full-scan and precomputed isolation. (#90)
 
 ## 0.25.1 — Unreleased
 
