@@ -5,6 +5,7 @@ import argparse
 import hashlib
 from importlib.metadata import distributions
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -94,7 +95,16 @@ def compare(snapshots):
             'limitation': 'No mutant verdicts, historical parity, or causal attribution.'}
 
 
+def positive_seconds(value):
+    value = float(value)
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError('timeout must be finite and positive')
+    return value
+
+
 def run(root, output, targets=None, tests=None, require_hosted=False, timeout=480, stack_interval=45):
+    # This is the outer diagnostic lane budget, never a mutant deadline.
+    timeout = positive_seconds(timeout)
     root, output = Path(root).resolve(), Path(output).resolve()
     output.mkdir(parents=True, exist_ok=False)
     if require_hosted and (os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'
@@ -125,7 +135,7 @@ def run(root, output, targets=None, tests=None, require_hosted=False, timeout=48
             args += ['--leela-plan', str(plan), '--leela-shard', f'{lane[-1]}/2',
                      '--leela-jsonl', str(output / f'{lane}.jsonl')]
         started = time.monotonic()
-        receipt = {'argv': args, 'python': sys.version, 'platform': platform.platform(),
+        receipt = {'timeout_seconds': timeout, 'argv': args, 'python': sys.version, 'platform': platform.platform(),
                    'commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip(),
                    'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
                    'run_id': env.get('GITHUB_RUN_ID'), 'run_attempt': env.get('GITHUB_RUN_ATTEMPT'),
@@ -164,8 +174,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--evidence', type=Path, required=True)
     parser.add_argument('--require-hosted', action='store_true')
+    parser.add_argument('--timeout', type=positive_seconds, default=480, metavar='SECONDS',
+                        help='outer wall budget per selector-only lane (default: 480); '
+                             'includes initial tests and clean baseline, not a mutant deadline')
     args = parser.parse_args()
-    run(Path.cwd(), args.evidence, require_hosted=args.require_hosted)
+    run(Path.cwd(), args.evidence, require_hosted=args.require_hosted, timeout=args.timeout)
 
 
 if __name__ == '__main__':

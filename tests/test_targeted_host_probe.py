@@ -11,6 +11,24 @@ from scripts import targeted_host_probe as probe
 
 
 def describe_targeted_host_probe():
+    def it_forwards_the_explicit_diagnostic_cli_budget(monkeypatch, tmp_path):
+        calls = []
+        monkeypatch.setattr(probe, 'run', lambda *args, **kwargs: calls.append((args, kwargs)))
+        monkeypatch.setattr('sys.argv', ['probe', '--evidence', str(tmp_path / 'evidence'),
+                                       '--require-hosted', '--timeout', '950'])
+        probe.main()
+        assert calls == [((Path.cwd(), tmp_path / 'evidence'),
+                          {'require_hosted': True, 'timeout': 950})]
+
+    @pytest.mark.parametrize('value', ['0', '-1', 'nan', 'inf', '-inf'])
+    def it_rejects_unbounded_or_nonpositive_cli_budgets(monkeypatch, tmp_path, value):
+        output = tmp_path / 'evidence'
+        monkeypatch.setattr('sys.argv', ['probe', '--evidence', str(output), '--timeout=' + value])
+        with pytest.raises(SystemExit) as exc:
+            probe.main()
+        assert exc.value.code == 2
+        assert not output.exists()
+
     def it_verifies_real_selectors_without_dispatching_mutants(tmp_path):
         root = tmp_path / 'fixture'
         root.mkdir()
@@ -35,7 +53,7 @@ def describe_targeted_host_probe():
         subprocess.run(['git', '-C', str(root), '-c', 'user.name=Test',
                         '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-qm', 'fixture'], check=True)
         output = tmp_path / 'evidence'
-        report = probe.run(root, output, targets=['calc.py'], tests=['test_calc.py'])
+        report = probe.run(root, output, targets=['calc.py'], tests=['test_calc.py'], timeout=950)
         assert report['ordered_selectors_equal']
         assert report['occurrences'] > 2
         assert report['executed'] is False
@@ -45,6 +63,11 @@ def describe_targeted_host_probe():
         for lane in ('planner', 'serial', 'planned-0', 'planned-1'):
             stacks = output / f'{lane}.stacks.log'
             receipt = json.loads((output / f'{lane}.execution.json').read_text())
+            assert receipt['timeout_seconds'] == 950
+            assert float(receipt['argv'][5]) == 950
+            assert receipt['plan_sha256'] == hashlib.sha256((output / 'plan.json').read_bytes()).hexdigest()
+            assert receipt['snapshot_sha256'] == hashlib.sha256(
+                (output / f'{lane}.selectors.json').read_bytes()).hexdigest()
             assert receipt['stack_file'] == stacks.name
             assert receipt['stack_sha256'] == hashlib.sha256(stacks.read_bytes()).hexdigest()
         assert snapshots[0]['test_ids'] == [

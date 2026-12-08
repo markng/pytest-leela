@@ -20,7 +20,7 @@ jobs:
           UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/leela-env" uv sync --locked --extra dev --extra django
           echo "$RUNNER_TEMP/leela-env/bin" >> "$GITHUB_PATH"
       - name: Compare real selectors on this single host (no mutant dispatch)
-        run: python scripts/targeted_host_probe.py --evidence "$RUNNER_TEMP/selector-proof" --require-hosted
+        run: python scripts/targeted_host_probe.py --evidence "$RUNNER_TEMP/selector-proof" --require-hosted --timeout 950
       - uses: actions/upload-artifact@v4
         if: always()
         with:
