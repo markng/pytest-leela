@@ -2,10 +2,14 @@
 
 ## Status
 
-Prepared, **not hosted-executed**. 49 focused local tests pass on Python 3.13.13;
-these are harness/fixture tests, not hosted parity evidence. The supplied
-`origin` is an unavailable local bundle (`/home/pi-guest/work/leela-resume.bundle`),
-not an authorized GitHub push route. No credentials were obtained or substituted.
+**Observer repair locally verified; fresh four-mutant hosted rerun pending.**
+See [OBSERVER-REPAIR.md](OBSERVER-REPAIR.md) for root-cause isolation, 1760 passing
+suite tests in complete batches, real fixture replay controls, the actual partial
+pinned-source rerun, retained artifact/hash, and Bo's precise release handoff.
+Historical public run 48205206714 and artifact 16238672752 are ticket-supplied.
+The local rerun hit the tool's approximately 120-second ceiling before baseline;
+no four-mutant parity is claimed. The configured public origin is HTTPS; no
+credentials were inspected and no authenticated push was attempted.
 
 The ZIPs are byte-for-byte copies of the staged public evidence, validated
 against `scripts/matched_replay_evidence.py:ARTIFACTS`. Internal seals, hashes,

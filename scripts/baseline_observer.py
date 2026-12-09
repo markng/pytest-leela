@@ -21,6 +21,7 @@ class Observer:
         self.deadline = time.monotonic() + duration
         self.started = time.monotonic()
         self.main_id = threading.main_thread().ident
+        self.runner = None
         self.stop = threading.Event()
         self.lock = threading.Lock()
         self.thread = threading.Thread(target=self._sample, daemon=True)
@@ -43,6 +44,22 @@ class Observer:
         finally:
             del frame
         self.record('main-thread-stack', frames=frames)
+        runner = self.runner
+        if runner is not None:
+            session, thread_id = runner
+            frame = sys._current_frames().get(thread_id)
+            frames = []
+            try:
+                while frame is not None:
+                    frames.append(dict(file=frame.f_code.co_filename, line=frame.f_lineno,
+                                       function=frame.f_code.co_name))
+                    frame = frame.f_back
+            finally:
+                del frame
+            self.record('runner-thread-stack', thread_id=thread_id,
+                        is_main=thread_id == self.main_id,
+                        phase=session.collector.phase, node=session.collector.last_nodeid,
+                        mutated=session.finder is not None, frames=frames)
 
     def _sample(self):
         while not self.stop.wait(min(self.interval, max(0, self.deadline - time.monotonic()))):
@@ -83,27 +100,53 @@ class Progress:
 
 def install(config, observer):
     """Observe the real baseline without changing arguments, results or selection."""
-    from pytest_leela import engine
+    from pytest_leela import engine, runner
+    from pytest_leela.runner_evidence import evidence_stream
+
     original = engine.run_baseline
+    original_run = runner.InnerSession._run_pytest
     config.pluginmanager.register(Progress(observer, 'initial'), 'host-observer-progress')
 
     def baseline(*args, **kwargs):
         observer.record('baseline-start')
+        try:
+            # The outer plugin opens its sidecar before Engine.run. Baseline
+            # tests must see the ordinary default context, including plugin
+            # ordering and nested evidence-stream reset semantics.
+            with evidence_stream(None):
+                return original(*args, **kwargs)
+        finally:
+            observer.record('baseline-end')
+
+    def observed_run(session):
+        if observer.runner is not None:
+            return original_run(session)
         main = pytest.main
+        previous_runner = observer.runner
+        observer.runner = (session, threading.get_ident())
 
         def observed_main(*args, **kwargs):
-            kwargs['plugins'] = [*(kwargs.get('plugins') or []), Progress(observer, 'baseline')]
-            return main(*args, **kwargs)
+            # Only the actual runner gets progress hooks. Restore pytest.main
+            # before executing tests: their re-entrant calls/mocks stay normal.
+            pytest.main = main
+            kwargs['plugins'] = [*(kwargs.get('plugins') or []),
+                                 Progress(observer, 'mutant' if session.finder else 'baseline')]
+            # capture_evidence and the phase plugin were set on the actual
+            # session already. Do not leak its stream into tests it executes.
+            with evidence_stream(None):
+                return main(*args, **kwargs)
 
         pytest.main = observed_main
         try:
-            return original(*args, **kwargs)
+            return original_run(session)
         finally:
             pytest.main = main
-            observer.record('baseline-end')
+            observer.runner = previous_runner
 
     engine.run_baseline = baseline
+    runner.InnerSession._run_pytest = observed_run
     config.add_cleanup(lambda: setattr(engine, 'run_baseline', original))
+    config.add_cleanup(lambda: setattr(runner.InnerSession, '_run_pytest', original_run))
 
 
 active = None
