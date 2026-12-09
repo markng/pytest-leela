@@ -243,81 +243,107 @@ def test_shard_rejects_timeout_unless_explicit_v2(tmp_path, version):
         _result_evidence(plan, 0, path)
 
 
-@pytest.mark.parametrize("sharded", [False, True])
-@pytest.mark.parametrize("real_deadline", [False, True])
-def test_jsonl_cli_timeout_mandatory_end_to_end(pytester, sharded, real_deadline):
-    """Use the real CLI, engine, collector, writer and (optionally) receipts."""
-    pytester.makeini("[pytest]")
-    pytester.makepyprojecttoml('[tool.pytest-leela]\noperators = ["assignment"]')
-    pytester.makepyfile(
-        subject="def value():\n    result = 1\n    return result\n",
-        test_subject="import subject, time\n\ndef test_value():\n    value = subject.value()\n    while value is None: time.sleep(0.01)\n    assert value == 1\n",
-    )
-    pytester.makeconftest('''
-        from types import SimpleNamespace
-        from pytest_leela.runner import InnerSession
+def describe_jsonl_cli_timeout():
+    @pytest.mark.parametrize("sharded", [False, True])
+    @pytest.mark.parametrize("timer_driven", [False, True])
+    def it_reports_timeout_end_to_end(pytester, sharded, timer_driven):
+        """Use the real CLI, engine, collector, writer and (optionally) receipts."""
+        pytester.makeini("[pytest]")
+        pytester.makepyprojecttoml('[tool.pytest-leela]\noperators = ["assignment"]')
+        pytester.makepyfile(
+            subject="def value():\n    result = 1\n    return result\n",
+            test_subject='''
+                import subject
+                import threading
 
-        def pytest_configure():
-            if getattr(InnerSession._run_pytest, "synthetic_deadline", False):
-                return
-            original = InnerSession._run_pytest
-
-            def synthetic_deadline(self):
-                if self.finder is None:
-                    return original(self)
-                self.timed_out.set()
-                self.elapsed = 0.1
-                # A failed report AFTER the signal is not an observed assertion.
-                self.collector.pytest_runtest_logreport(SimpleNamespace(
-                    when="call", nodeid="test_subject.py::test_value",
-                    passed=False, failed=True, longreprtext="SystemExit: deadline",
-                ))
-
-            synthetic_deadline.synthetic_deadline = True
-            InnerSession._run_pytest = synthetic_deadline
-    ''')
-    if real_deadline:
-        # No runner patch: exercise the actual five-second POSIX deadline.
-        pytester.makeconftest("")
-    # Match the shard CLI host fixture: pytester's subprocess helper puts
-    # basetemp (and its symlinks) inside the fingerprinted project checkout.
-    runtime = pytester.path.with_name(pytester.path.name + "-runtime")
-    flags = ["-q", "--target=subject.py", "--basetemp", str(runtime)]
-
-    def run(*args):
-        return pytester.run(sys.executable, "-m", "pytest", *args, timeout=15)
-
-    # The synthetic deadline patches only process-local runner state. Keep its
-    # conftest identical across planning and execution, just like all sources.
-    sources = {
-        path: path.read_bytes()
-        for path in pytester.path.iterdir()
-        if path.suffix in {".py", ".ini", ".toml"}
-    }
-    if sharded:
-        planned = run(
-            *flags, "--leela-write-plan=plan.json", "--leela-shard-count=1",
+                def describe_value():
+                    def it_checks_value():
+                        value = subject.value()
+                        if value is None:
+                            timer = threading.Timer.active
+                            assert timer.interval == 5.0
+                            timer.fire()
+                            # Same exception as the interrupting deadline, after
+                            # its event is set; real blocking is tested separately.
+                            raise SystemExit("leela: mutant timeout")
+                        assert value == 1
+            ''',
         )
-        assert planned.ret == 0
+        pytester.makeconftest('''
+            from types import SimpleNamespace
+            from pytest_leela.runner import InnerSession
+
+            def pytest_configure():
+                if getattr(InnerSession._run_pytest, "synthetic_deadline", False):
+                    return
+                original = InnerSession._run_pytest
+
+                def synthetic_deadline(self):
+                    if self.finder is None:
+                        return original(self)
+                    self.timed_out.set()
+                    self.elapsed = 0.1
+                    # A failed report AFTER the signal is not an observed assertion.
+                    self.collector.pytest_runtest_logreport(SimpleNamespace(
+                        when="call", nodeid="test_subject.py::describe_value::it_checks_value",
+                        passed=False, failed=True, longreprtext="SystemExit: deadline",
+                    ))
+
+                synthetic_deadline.synthetic_deadline = True
+                InnerSession._run_pytest = synthetic_deadline
+        ''')
+        if timer_driven:
+            # Enter real inner pytest and its collector, without waiting for a
+            # deadline. Keep the blocked-thread/next-mutant watchdog test real.
+            from pathlib import Path
+            from tests.leela import timeout_helpers
+
+            pytester.makeconftest(
+                Path(timeout_helpers.__file__).read_text() + "\n"
+                "import threading\n"
+                "def pytest_configure():\n"
+                "    if not hasattr(threading.Timer, 'fire'):\n"
+                "        threading.Timer = ManualTimer\n"
+            )
+        # Match the shard CLI host fixture: pytester's subprocess helper puts
+        # basetemp (and its symlinks) inside the fingerprinted project checkout.
+        runtime = pytester.path.with_name(pytester.path.name + "-runtime")
+        flags = ["-q", "--target=subject.py", "--basetemp", str(runtime)]
+
+        def run(*args):
+            return pytester.run(sys.executable, "-m", "pytest", *args, timeout=15)
+
+        # The synthetic deadline patches only process-local runner state. Keep its
+        # conftest identical across planning and execution, just like all sources.
+        sources = {
+            path: path.read_bytes()
+            for path in pytester.path.iterdir()
+            if path.suffix in {".py", ".ini", ".toml"}
+        }
+        if sharded:
+            planned = run(
+                *flags, "--leela-write-plan=plan.json", "--leela-shard-count=1",
+            )
+            assert planned.ret == 0
+            assert all(path.read_bytes() == source for path, source in sources.items())
+            flags += ["--leela-plan=plan.json", "--leela-shard=0/1"]
+        else:
+            flags += ["--leela-html=report.html"]
+        result = run(*flags, "--leela-jsonl=events.jsonl")
+        assert result.ret == 0
         assert all(path.read_bytes() == source for path, source in sources.items())
-        flags += ["--leela-plan=plan.json", "--leela-shard=0/1"]
-    else:
-        flags += ["--leela-html=report.html"]
-    result = run(*flags, "--leela-jsonl=events.jsonl")
-    assert result.ret == 0
-    assert all(path.read_bytes() == source for path, source in sources.items())
-    assert "Overall: 0/0 killed (n/a)" in result.stdout.str()
-    assert "Outcomes: 0 killed, 0 survived, 1 timeouts, 0 errors" in result.stdout.str()
-    path = pytester.path / "events.jsonl"
-    row, = [json.loads(line) for line in path.read_text().splitlines()]
-    assert row["schema_version"] == 2
-    assert row["verdict"] == "timeout"
-    if sharded:
-        from pytest_leela.shard import _load_plan
-        plan = _load_plan(pytester.path / "plan.json")
-        assert verify_results(plan, [path]) == {"killed": 0, "survived": 0, "timeout": 1, "error": 0}
-    else:
-        assert (pytester.path / "report.html").exists()
+        assert "Overall: 0/0 killed (n/a)" in result.stdout.str()
+        assert "Outcomes: 0 killed, 0 survived, 1 timeouts, 0 errors" in result.stdout.str()
+        path = pytester.path / "events.jsonl"
+        row, = [json.loads(line) for line in path.read_text().splitlines()]
+        assert row["schema_version"] == 2
+        assert row["verdict"] == "timeout"
+        if sharded:
+            from pytest_leela.shard import _load_plan
+            plan = _load_plan(pytester.path / "plan.json")
+            assert verify_results(plan, [path]) == {"killed": 0, "survived": 0, "timeout": 1, "error": 0}
+        else:
+            assert (pytester.path / "report.html").exists()
 
 
 @pytest.mark.parametrize("version", ["1", "2", "0", "3", "timeout", "1.0"])
