@@ -215,7 +215,7 @@ def lane_args(prior, preflight, output, lane, request, timeout):
     return args
 
 
-def replay(root, preflight, output, identities, timeout=950):
+def replay(root, preflight, output, identities, timeout=950, keep_going=False):
     timeout = probe.positive_seconds(timeout)
     root, preflight, output = map(lambda p: Path(p).resolve(), (root, preflight, output))
     snapshots = [json.loads((preflight / f'{lane}.selectors.json').read_text())
@@ -232,6 +232,7 @@ def replay(root, preflight, output, identities, timeout=950):
     env['PYTHONPATH'] = os.pathsep.join((str(root / 'src'), str(root),
                                          str(Path(__file__).resolve().parents[1]),
                                          env.get('PYTHONPATH', '')))
+    failures = []
     for lane in ('serial', 'planned-0', 'planned-1'):
         prior = json.loads((preflight / f'{lane}.execution.json').read_text())
         args = lane_args(prior['argv'], preflight, output, lane, request, timeout)
@@ -287,7 +288,11 @@ def replay(root, preflight, output, identities, timeout=950):
         if (parse_error or not guard_observed or not selection_valid or not identity_valid
                 or receipt['completion_receipt_present']
                 or got != expected or receipt['outer_timed_out']):
-            raise ValueError(f'{lane}: incomplete or invalid bounded replay; inspect retained traces')
+            failures.append(f'{lane}: incomplete or invalid bounded replay; inspect retained traces')
+            if not keep_going:
+                raise ValueError(failures[-1])
+    if failures:
+        raise ValueError('; '.join(failures))
     return output
 
 

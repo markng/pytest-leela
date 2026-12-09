@@ -55,3 +55,50 @@ def describe_immutable_inputs():
         identities = fresh.replay.current_mapping(inputs.parents[1])
         assert fresh.replay.match(original.occurrences, fresh.replay.HISTORICAL) == fresh.OLD_IDS
         assert fresh.replay.match(plan.occurrences, identities) == fresh.NEW_IDS
+
+
+def describe_fresh_lane_retention():
+    def it_attempts_all_lanes_even_if_one_fails_without_forging_completion(tmp_path, monkeypatch):
+        root = Path(__file__).resolve().parents[1]
+        gate = tmp_path / 'gate'
+        gate.mkdir()
+        for lane in ('planner', *fresh.LANES):
+            (gate / f'{lane}.selectors.json').write_text(json.dumps({'seal': 'fixture'}))
+            (gate / f'{lane}.execution.json').write_text(json.dumps({'argv': []}))
+        (gate / 'plan.json').write_text('{}')
+        plan = SimpleNamespace(seal='fixture', occurrences=[[424, 'a.py', 'a', 1, 0, 'Add', 'Sub']],
+                               members=[[424], []])
+        monkeypatch.setattr(fresh.replay, '_load_plan', lambda path: plan)
+        monkeypatch.setattr(fresh.replay.probe, 'compare', lambda snapshots: None)
+        monkeypatch.setattr(fresh.replay, 'lane_args', lambda *args: [])
+        calls = []
+
+        def failed(args, root, env, log, timeout):
+            calls.append(log.stem)
+            log.write_text('failed before dispatch')
+            return dict(returncode=2, outer_timed_out=False)
+
+        monkeypatch.setattr(fresh.replay, 'bounded', failed)
+        output = tmp_path / 'output'
+        with pytest.raises(ValueError, match='serial:.*planned-0:.*planned-1:'):
+            fresh.replay.replay(root, gate, output, [plan.occurrences[0][1:]], keep_going=True)
+        assert calls == list(fresh.LANES)
+        for lane in fresh.LANES:
+            receipt = evidence.read(output / f'{lane}.execution.json')
+            assert not receipt['selection_verified']
+            assert not receipt['completion_receipt_present']
+
+
+def describe_external_harness_imports():
+    def it_wins_over_the_untouched_sources_namespace_directory(tmp_path):
+        import os
+        import subprocess
+        import sys
+        root = Path(__file__).resolve().parents[1]
+        (tmp_path / 'scripts').mkdir()
+        (tmp_path / 'scripts/four_target_replay.py').write_text('raise RuntimeError("wrong harness")\n')
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(root / 'src'), str(tmp_path), str(root))))
+        subprocess.run([sys.executable, '-c',
+                        'from pathlib import Path; from scripts import four_target_replay as r; '
+                        f'assert Path(r.__file__).resolve() == Path({str(root / "scripts/four_target_replay.py")!r})'],
+                       cwd=tmp_path, env=env, check=True)

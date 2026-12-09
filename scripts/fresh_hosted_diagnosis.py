@@ -60,7 +60,15 @@ def summarize(output, plan, matched):
             comparisons.append(dict(lane=lane, ordered_selectors_equal=all(
                 serial_selectors[i] == ids for i, ids in
                 zip(planned['matched'], planned['selected_test_ids']))))
-    return dict(kind='fresh-four-mutant-diagnosis', historical_predecessor_fidelity=False,
+    verdict_comparison = []
+    for index, (old, new) in enumerate(zip(OLD_IDS, matched)):
+        actual = {lane: data['targets'][index]['verdicts'] for lane, data in lanes.items()
+                  if data['targets'][index]['assigned']}
+        verdict_comparison.append(dict(original_id=old, fresh_id=new, fresh_verdict_events=actual,
+                                       complete=all(len(events) == 1 for events in actual.values()),
+                                       verdicts_equal=(all(len(events) == 1 for events in actual.values())
+                                           and len({events[0]['verdict'] for events in actual.values()}) == 1)))
+    return dict(verdict_comparison=verdict_comparison, kind='fresh-four-mutant-diagnosis', historical_predecessor_fidelity=False,
                 historical_parity_established=False, lanes=lanes, comparisons=comparisons,
                 limitation='Fresh bounded attempts, not original predecessor replay or full shard completion.')
 
@@ -88,7 +96,7 @@ def run(root, inputs, output, timeout=950, require_hosted=True):
         matched = replay.match(plan.occurrences, identities)
         evidence.require(matched == NEW_IDS, 'fresh identity mismatch')
         try:
-            replay.replay(root, gate, output, identities, timeout)
+            replay.replay(root, gate, output, identities, timeout, keep_going=True)
         finally:
             if output.exists():
                 report = summarize(output, plan, matched)
