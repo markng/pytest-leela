@@ -1,0 +1,38 @@
+# Branch-only fresh diagnosis. Not a required/release/scoring gate.
+name: Fresh four-mutant diagnosis
+on:
+  push:
+    branches: [work/cd06f3be-hosted-fresh-replay]
+permissions:
+  contents: read
+jobs:
+  fresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.18'
+      - name: Untouched source and locked external environment
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/leela-source" e98ce4b61bf2754c666c08edcdd29998c0fc3008
+          python -m pip install uv==0.11.19
+          cd "$RUNNER_TEMP/leela-source"
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/leela-env" uv sync --locked --extra dev --extra django
+          echo "$RUNNER_TEMP/leela-env/bin" >> "$GITHUB_PATH"
+      - name: Fresh serial and planned attempts on one runner, no selector-only preflight
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/leela-source/src:$GITHUB_WORKSPACE" python -m scripts.fresh_hosted_diagnosis \
+            --root "$RUNNER_TEMP/leela-source" \
+            --inputs "$GITHUB_WORKSPACE/diagnostics/cd06f3be" \
+            --output "$RUNNER_TEMP/fresh-four-diagnosis" --timeout 950
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fresh-four-diagnosis
+          path: ${{ runner.temp }}/fresh-four-diagnosis
+          if-no-files-found: error
+          retention-days: 7
