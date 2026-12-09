@@ -89,3 +89,15 @@ and CI guides before integrating framework-heavy or order-sensitive suites.
 ## License
 
 [MIT](LICENSE)
+
+### Concurrency reporting
+
+The terminal summary separates observed mutation and pytest worker concurrency
+from configuration (`--max-cores` and the outer pytest `-n`). An observed pytest
+worker means an in-process mutation session entering a test protocol: no such
+work reports **0**; supported standard serial pytest dispatch reports **1**.
+Baseline sessions are excluded. This does not measure CPU usage or concurrency
+inside a test (threads, subprocesses, async tasks). Third-party runtest hooks,
+plugin-managed workers, and nested `pytest.main()` execution remain **unknown**,
+not an estimate based on available/configured cores. These observations do not
+change test execution, defaults, or the JSONL event format.
