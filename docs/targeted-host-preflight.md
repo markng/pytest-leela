@@ -186,3 +186,12 @@ timeout phase and receipt references; list exactly which lanes disagree.
 Keep isolated replay distinct from historical full-run predecessor state.
 Until those artifacts exist, exact historical disagreement and cause remain
 **unverified**; this change supplies no new mutant verdicts.
+
+## Staged-evidence continuation
+
+The prior missing-evidence handoff is superseded by
+[four-target-replay.md](four-target-replay.md). The staged original ZIP, successful
+hosted gate **48190214004**, and exact replay bundle are now verified. Do **not**
+repeat the selector preflight or use the old push instructions to trigger another
+run. Restored external harness preparation is available, but matched historical
+predecessor/deadline parity remains blocked; no new mutant verdict is claimed.
