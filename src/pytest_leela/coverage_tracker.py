@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import io
 import os
 import sys
 import threading
 import time
+import types
 from typing import Any
 
 import pytest
@@ -62,15 +64,56 @@ class CoveragePlugin:
         self.coverage_map = CoverageMap()
         self.test_times: dict[str, float] = {}
         self._test_start: float = 0.0
+        self._cache_hits: dict[Any, int] = {}
+
+    def _target_caches(self) -> dict[Any, types.FunctionType]:
+        """Find module-global stdlib caches of target functions, without calling users.
+
+        Cache hits have no Python frame, so line tracing alone cannot observe
+        these dependencies. Only inspect real module dictionaries and the
+        stdlib wrapper type; never invoke arbitrary cache protocols or clear
+        application caches. Aliases are deduplicated by wrapper identity.
+        """
+        caches = {}
+        for module in list(sys.modules.values()):
+            if not isinstance(module, types.ModuleType):
+                continue
+            namespace = vars(module)
+            if namespace.get("__file__") not in self.target_files:
+                continue
+            for value in list(namespace.values()):
+                if not isinstance(value, functools._lru_cache_wrapper):
+                    continue
+                wrapped = vars(value).get("__wrapped__")
+                if (isinstance(wrapped, types.FunctionType)
+                        and wrapped.__code__.co_filename in self.target_files):
+                    caches[value] = wrapped
+        return caches
 
     def pytest_runtest_setup(self, item: pytest.Item) -> None:
         self._test_start = time.monotonic()
+        self._cache_hits = {
+            cache: functools._lru_cache_wrapper.cache_info(cache).hits
+            for cache in self._target_caches()
+        }
         self.tracer.start()
 
     def pytest_runtest_teardown(
         self, item: pytest.Item, nextitem: pytest.Item | None
     ) -> None:
         lines = self.tracer.stop()
+        # Attribute an observed cache hit to its wrapped body, not to unrelated
+        # functions in the file. New imports start at zero hits. This augments
+        # coverage only; the cache and its counters are left untouched.
+        for cache, wrapped in self._target_caches().items():
+            hits = functools._lru_cache_wrapper.cache_info(cache).hits
+            if hits > self._cache_hits.get(cache, 0):
+                code = wrapped.__code__
+                lines.update(
+                    (code.co_filename, line)
+                    for _, _, line in code.co_lines() if line is not None
+                )
+        self._cache_hits.clear()
         test_id = item.nodeid
         self.test_times[test_id] = time.monotonic() - self._test_start
         for file_path, lineno in lines:
