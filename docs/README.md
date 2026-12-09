@@ -11,6 +11,7 @@ Start with the [project quick start](../README.md#quick-start), then choose a gu
 | Cache ordering hints in GitHub/Forgejo Actions and assess risks | [CI and ordering](ci.md) |
 | Plan shards, verify receipts, inspect bounded selections | [Sharding](sharding.md) |
 | Understand baselines, Django, reloads and legacy Python API semantics | [Execution and API](execution.md) |
+| Run offline fixtures and distinguish verified from unmeasured coverage | [Conformance](conformance.md) |
 
 See also the [changelog](../CHANGELOG.md) and [source](../src/pytest_leela/).
 
