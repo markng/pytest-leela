@@ -50,6 +50,8 @@ UNTYPED_MUTATIONS: dict[tuple[str, str], list[str]] = {
     ("UnaryOp", "USub"): ["UAdd"],
     ("UnaryOp", "UAdd"): ["USub"],
     ("UnaryOp", "Not"): ["_remove"],  # Remove the `not`
+    # Inline dictionary string values (opt-in)
+    ("DictValue", "str_literal"): ["empty_str"],
     # Assignment initializers
     ("Assign", "assignment"): ["rhs_to_none"],
     ("AnnAssign", "assignment"): ["rhs_to_none"],
@@ -235,6 +237,9 @@ OPERATOR_CATEGORIES: dict[str, set[tuple[str, str]]] = {
         ("BinOp", "BitXor"),
         ("BinOp", "LShift"),
         ("BinOp", "RShift"),
+    },
+    "dict_value": {
+        ("DictValue", "str_literal"),
     },
     "assignment": {
         ("Assign", "assignment"),

@@ -43,12 +43,20 @@ Default: `["arithmetic", "comparison", "boolean", "unary", "return"]`
 | `unary` | unary `-` `+` `not` | on |
 | `return` | return values (`True`/`False`, `None`, literals, expressions) | on |
 | `bitwise` | `&` `\|` `^` `<<` `>>` | off |
+| `dict_value` | replace one direct nonempty string dictionary value with `""` (review proposal) | off |
 | `assignment` | replace the right-hand side of a simple name assignment with `None` | off |
 | `augmented_assign` | `+=` `-=` `*=` etc. | off |
 | `ternary` | `x if cond else y` branch swaps | off |
 | `control_flow` | `break` / `continue` swaps | off |
 | `exception` | `except` handler broadening, body-to-raise | off |
 | `decorator` | remove one decorator from a function, async function, or class | off |
+
+The proposed opt-in `dict_value` category targets direct nonempty string
+constants in literal dictionary entries, including nested literals. Keys and
+other occurrences are unchanged. In `--diff` mode the value's starting line
+selects the mutant, not the enclosing call line. Defaults are unchanged;
+`operators = ["all"]` deliberately includes the category and can increase the
+score denominator. See [the review proposal](reviews/cf007af0-inline-dict-proposal.md).
 
 Bare `assert` negation changes `assert check(), message` to
 `assert not check(), message`. It leaves the message in place and adds no
