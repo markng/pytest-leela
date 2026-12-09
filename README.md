@@ -92,12 +92,18 @@ and CI guides before integrating framework-heavy or order-sensitive suites.
 
 ### Concurrency reporting
 
-The terminal summary separates observed mutation and pytest worker concurrency
-from configuration (`--max-cores` and the outer pytest `-n`). An observed pytest
-worker means an in-process mutation session entering a test protocol: no such
-work reports **0**; supported standard serial pytest dispatch reports **1**.
-Baseline sessions are excluded. This does not measure CPU usage or concurrency
-inside a test (threads, subprocesses, async tasks). Third-party runtest hooks,
-plugin-managed workers, and nested `pytest.main()` execution remain **unknown**,
-not an estimate based on available/configured cores. These observations do not
-change test execution, defaults, or the JSONL event format.
+The terminal summary separates Leela mutation parallelism from observed pytest
+workers and from configuration (`--max-cores` and the outer pytest `-n`).
+Leela still dispatches mutation attempts serially. Official pytest protocol hooks
+observe in-process mutation workers; official xdist node-ready/node-down hooks
+observe the peak number of live, ready xdist workers (not simultaneous test
+bodies). Requested `-n` values are never evidence of workers starting.
+
+Baseline sessions are excluded. No observed work reports **0**; an observed
+in-process protocol reports **1**. Neither proves the absence of nested workers:
+nested sessions that do not load the probe cannot be observed, so their
+concurrency is explicitly **unknown**, even when a supported worker was seen.
+Third-party dispatch hooks also make the overall observation **unknown**.
+This does not measure CPU usage or concurrency inside a test (threads,
+subprocesses, async tasks). Reporting uses hooks only, never replaces
+`pytest.main()`, and does not change execution, defaults, or JSONL events.
