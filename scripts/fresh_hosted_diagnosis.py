@@ -49,7 +49,9 @@ def summarize(output, plan, matched):
                                 attempts=actual, verdicts=verdicts,
                                 status='observed' if verdicts else ('not-observed' if assigned else 'not-assigned')))
         receipt = output / f'{lane}.execution.json'
+        audit = output / f'{lane}.selection.json.contract.json'
         lanes[lane] = dict(selection=selection, targets=targets,
+                           contract_audit=evidence.read(audit) if audit.exists() else None,
                            execution=evidence.read(receipt) if receipt.exists() else None)
     serial = lanes['serial']['selection']
     comparisons = []

@@ -2,14 +2,14 @@
 
 ## Status
 
-**Observer repair locally verified; fresh four-mutant hosted rerun pending.**
-See [OBSERVER-REPAIR.md](OBSERVER-REPAIR.md) for root-cause isolation, 1760 passing
-suite tests in complete batches, real fixture replay controls, the actual partial
-pinned-source rerun, retained artifact/hash, and Bo's precise release handoff.
-Historical public run 48205206714 and artifact 16238672752 are ticket-supplied.
-The local rerun hit the tool's approximately 120-second ceiling before baseline;
-no four-mutant parity is claimed. The configured public origin is HTTPS; no
-credentials were inspected and no authenticated push was attempted.
+**Plan-contract audit implemented and locally verified; hosted root cause still open.**
+See [PLAN-CONTRACT.md](PLAN-CONTRACT.md) for the exact sealed shared fingerprint,
+focused observer controls, real-entrypoint refusal regression, 1778 passing suite
+tests, retained evidence, and the remaining blocker. Ticket-supplied hosted run
+48212715011 passed all 1723 baseline tests per lane, then refused plan parity;
+no targeted mutation ran and no outer timeout occurred. The existing protected
+publication route owns the next hosted replay. Earlier observer repair evidence
+is retained in [OBSERVER-REPAIR.md](OBSERVER-REPAIR.md).
 
 The ZIPs are byte-for-byte copies of the staged public evidence, validated
 against `scripts/matched_replay_evidence.py:ARTIFACTS`. Internal seals, hashes,

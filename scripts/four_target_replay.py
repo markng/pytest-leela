@@ -16,7 +16,8 @@ import time
 import pytest
 
 from scripts import targeted_host_probe as probe
-from pytest_leela.shard import ShardError, _load_plan, receipt_path
+from scripts import plan_contract
+from pytest_leela.shard import ShardError, _digest, _load_plan, receipt_path
 
 # Approved exact identity fields only; old numeric IDs are not matching keys.
 HISTORICAL = (
@@ -129,7 +130,22 @@ class ReplayDispatch:
         self.real, self.request, self.output = real, request, output
 
     def resolve(self, files, modules, mutants, test_ids, selectors, times):
-        effective = self.real.resolve(files, modules, mutants, test_ids, selectors, times)
+        # Observe the guarded preimage even on refusal; never substitute it.
+        with plan_contract.capture() as contracts:
+            try:
+                effective = self.real.resolve(files, modules, mutants, test_ids, selectors, times)
+            finally:
+                if contracts:
+                    shared = self.request.get('shared_contract')
+                    probe.write(str(self.output) + '.contract.json', {
+                        'kind': 'full-plan-contract-audit', 'executed': False,
+                        'shared_fingerprint': self.request['reference']['fingerprint'],
+                        'local_fingerprint': _digest(contracts[-1]),
+                        'shared_reconstruction_error': self.request.get('shared_contract_error'),
+                        'local_contract': dict(zip(plan_contract.FIELDS, contracts[-1], strict=True)),
+                        'differences': (plan_contract.differences(shared, contracts[-1])
+                                        if shared is not None else None),
+                    })
         plan = _load_plan(self.real.path)
         matched = match(plan.occurrences, self.request['identities'])
         reference = self.request['reference']
@@ -227,7 +243,15 @@ def replay(root, preflight, output, identities, timeout=950, keep_going=False):
         raise ValueError('preflight plan seal mismatch')
     output.mkdir(parents=True, exist_ok=False)
     request = output / 'request.json'
-    probe.write(request, {'identities': identities, 'reference': snapshots[0]})
+    planner_receipt = json.loads((preflight / 'planner.execution.json').read_text())
+    try:
+        shared_contract = plan_contract.reconstruct(root, snapshots[0], planner_receipt)
+        reconstruction_error = None
+    except (ValueError, KeyError, OSError) as exc:
+        shared_contract, reconstruction_error = None, str(exc)
+    probe.write(request, {'identities': identities, 'reference': snapshots[0],
+                          'shared_contract': shared_contract,
+                          'shared_contract_error': reconstruction_error})
     env = dict(os.environ)
     env['PYTHONPATH'] = os.pathsep.join((str(root / 'src'), str(root),
                                          str(Path(__file__).resolve().parents[1]),
@@ -281,7 +305,7 @@ def replay(root, preflight, output, identities, timeout=950, keep_going=False):
                        bounded_events_complete=got == expected,
                        completion_receipt_present=receipt_path(events).exists(),
                        full_shard_completion=False)
-        for suffix in ('jsonl', 'attempts.jsonl', 'selection.json'):
+        for suffix in ('jsonl', 'attempts.jsonl', 'selection.json', 'selection.json.contract.json'):
             path = output / f'{lane}.{suffix}'
             receipt[suffix + '_sha256'] = hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
         probe.write(output / f'{lane}.execution.json', receipt)
