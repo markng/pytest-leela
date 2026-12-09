@@ -64,5 +64,3 @@ def mutation_fingerprint(mutant: Mutant, source: str, root: Path) -> str | None:
         location = ["function", names, digest, point.lineno - line]
     return _digest([relative, location, point.col_offset, point.node_type,
                     point.original_op, mutant.replacement_op])
-
-
