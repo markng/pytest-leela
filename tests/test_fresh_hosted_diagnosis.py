@@ -20,9 +20,12 @@ def describe_fresh_summary():
         (tmp_path / 'serial.attempts.jsonl').write_text(
             json.dumps(attempt) + '\n' + json.dumps(dict(attempt, mutated=False)) + '\n')
         (tmp_path / 'serial.jsonl').write_text(json.dumps(dict(mutant_id=424, verdict='killed')) + '\n')
+        (tmp_path / 'serial.stacks.log').write_text(
+            json.dumps(dict(event='runner-attempt', record=attempt)) + '\n')
         report = fresh.summarize(tmp_path, plan, fresh.NEW_IDS)
         target = report['lanes']['serial']['targets'][0]
         assert target['attempts'] == [attempt, dict(attempt, mutated=False)]
+        assert target['observer_attempts'] == [attempt]
         assert target['verdicts'][0]['verdict'] == 'killed'
         assert all(c['ordered_selectors_equal'] for c in report['comparisons'])
         assert not report['historical_predecessor_fidelity']

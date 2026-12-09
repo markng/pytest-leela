@@ -79,3 +79,11 @@ run never issues a full-shard completion receipt.
 
 All observations are **fresh**. Historical predecessor fidelity is unavailable;
 neither local tests nor fresh hosted data prove original host/process parity.
+
+## Next diagnostic: deadline inputs and bounded timing
+
+See [DEADLINE-DIAGNOSIS.md](DEADLINE-DIAGNOSIS.md) for the exact serial/live versus
+planned/sealed deadline route, negative empty-sidecar regression, independently
+flushed deadline-time stacks and the two-cell same-selector mutant-131 result.
+This step does not reproduce the hosted timeouts or establish historical parity.
+The branch workflow now runs only that bounded timing probe, not another matrix.

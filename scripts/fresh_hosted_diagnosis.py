@@ -39,6 +39,8 @@ def summarize(output, plan, matched):
         path = output / f'{lane}.selection.json'
         selection = evidence.read(path) if path.exists() else None
         attempts = rows(output / f'{lane}.attempts.jsonl')
+        observed_attempts = [row['record'] for row in rows(output / f'{lane}.stacks.log')
+                             if row.get('event') == 'runner-attempt']
         events = rows(output / f'{lane}.jsonl')
         targets = []
         for old, new in zip(OLD_IDS, matched):
@@ -46,7 +48,10 @@ def summarize(output, plan, matched):
             actual = [a for a in attempts if (a.get('occurrence') or {}).get('mutant_id') == new]
             verdicts = [e for e in events if e['mutant_id'] == new]
             targets.append(dict(original_id=old, fresh_id=new, assigned=assigned,
-                                attempts=actual, verdicts=verdicts,
+                                attempts=actual,
+                                observer_attempts=[a for a in observed_attempts
+                                    if (a.get('occurrence') or {}).get('mutant_id') == new],
+                                verdicts=verdicts,
                                 status='observed' if verdicts else ('not-observed' if assigned else 'not-assigned')))
         receipt = output / f'{lane}.execution.json'
         audit = output / f'{lane}.selection.json.contract.json'

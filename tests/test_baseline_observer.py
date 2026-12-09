@@ -222,3 +222,115 @@ Path(OUTPUT).write_text(json.dumps(sorted(coverage.coverage_map.tests_for(sink, 
             assert not writer.closed
         assert writer.closed
         assert not runner_evidence.enabled()
+
+
+def describe_attempt_capture_after_self_module_eviction():
+    def it_retains_the_attempt_when_the_library_sidecar_module_is_reloaded(tmp_path):
+        """Negative control: post-cleanup import no longer owns the outer writer."""
+        import subprocess
+        import sys
+        code = r'''
+import json, sys, pytest
+from pathlib import Path
+from types import SimpleNamespace
+from scripts.baseline_observer import Observer, install
+from pytest_leela import runner, engine
+from pytest_leela.models import MutationPoint, Mutant
+from pytest_leela.runner_evidence import evidence_stream, occurrence_scope
+cleanups = []
+observer = Observer(PATH + '.stacks', 1, 120)
+observer.start()
+config = SimpleNamespace(pluginmanager=pytest.PytestPluginManager(), add_cleanup=cleanups.append)
+install(config, observer)
+mutant = Mutant(MutationPoint('subject.py', 'subject', 1, 0, 'BinOp', 'Add', None), 'Sub', 131)
+original = pytest.main
+# Keep the real run lifecycle, but reproduce evidence-module eviction deterministically.
+def main(args, plugins):
+    collector = plugins[0]
+    collector.last_nodeid, collector.phase = 'test.py::it_blocks', 'call'
+    session = observer.runner[0]
+    session._deadline()
+    return 0
+pytest.main = main
+try:
+    with evidence_stream(PATH), occurrence_scope(mutant):
+        session = runner.InnerSession(None, ['test.py::it_blocks'], None,
+            runner.ProjectModuleScope(), known_user_modules=frozenset(),
+            test_times={'test.py::it_blocks': 3.25})
+        evictions = []
+        def evict():
+            evictions.append(True)
+            if len(evictions) == 2:
+                sys.modules.pop('pytest_leela.runner_evidence', None)
+        session._evict = evict
+        session.run()
+finally:
+    pytest.main = original
+    for cleanup in reversed(cleanups): cleanup()
+    observer.close()
+assert Path(PATH).read_text() == '', 'control must reproduce empty library sidecar'
+rows = [json.loads(line) for line in Path(PATH + '.stacks').read_text().splitlines()]
+records = [row['record'] for row in rows if row['event'] == 'runner-attempt']
+assert len(records) == 1, records
+attempt = records[0]
+assert attempt['occurrence']['mutant_id'] == 131
+assert attempt['attempt'] == 1
+assert attempt['selected_test_ids'] == ['test.py::it_blocks']
+assert attempt['deadline_seconds'] == 7.5
+assert attempt['timed_out'] is True
+assert attempt['deadline_snapshot']['nodeid'] == 'test.py::it_blocks'
+assert attempt['deadline_snapshot']['phase'] == 'call'
+assert attempt['deadline_snapshot']['stack']
+assert attempt['deadline_input']['selected_sum_seconds'] == 3.25
+'''
+        result = subprocess.run([sys.executable, '-c', f'PATH={str(tmp_path / "attempts")!r}\n' + code],
+                                text=True, capture_output=True, timeout=30)
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
+def describe_independent_real_timeout_capture():
+    def it_records_the_blocked_test_stack_without_an_inherited_sidecar(tmp_path):
+        import subprocess
+        import sys
+        code = r'''
+import json, os, pytest
+from pathlib import Path
+from types import SimpleNamespace
+from scripts.baseline_observer import Observer, install
+from pytest_leela import engine, runner
+from pytest_leela.models import MutationPoint, Mutant
+os.chdir(PATH)
+Path('subject.py').write_text('value = 1 + 2\n')
+Path('test_subject.py').write_text('import time\ndef test_wait():\n    time.sleep(20)\n')
+observer = Observer('stacks', 1, 30)
+cleanups = []
+config = SimpleNamespace(pluginmanager=pytest.PytestPluginManager(), add_cleanup=cleanups.append)
+observer.start()
+install(config, observer)
+try:
+    mutant = Mutant(MutationPoint(str(Path('subject.py').resolve()), 'subject', 1, 8,
+                                 'BinOp', 'Add', None), 'Sub', 131)
+    result = engine.run_tests_for_mutant(mutant, {'subject': Path('subject.py').read_text()},
+        {'subject': str(Path('subject.py').resolve())}, test_ids=['test_subject.py::test_wait'],
+        test_times={'test_subject.py::test_wait': .01}, known_user_modules=frozenset(),
+        scope=runner.ProjectModuleScope())
+    assert result.killing_test == '<timeout>', result
+finally:
+    for cleanup in reversed(cleanups): cleanup()
+    observer.close()
+records = [json.loads(line)['record'] for line in Path('stacks').read_text().splitlines()
+           if json.loads(line)['event'] == 'runner-attempt']
+assert len(records) == 1, records
+attempt = records[0]
+assert attempt['deadline_seconds'] == 5
+assert attempt['deadline_input']['selected_sum_seconds'] == .01
+assert attempt['selected_test_ids'] == attempt['collected_test_ids'] == ['test_subject.py::test_wait']
+assert attempt['timed_out'] is True
+snapshot = attempt['deadline_snapshot']
+assert snapshot['phase'] == 'call', snapshot
+assert snapshot['nodeid'] == 'test_subject.py::test_wait', snapshot
+assert any(frame[1] == 'test_wait' for frame in snapshot['stack']), snapshot
+'''
+        result = subprocess.run([sys.executable, '-c', f'PATH={str(tmp_path)!r}\n' + code],
+                                text=True, capture_output=True, timeout=30)
+        assert result.returncode == 0, result.stdout + result.stderr

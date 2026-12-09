@@ -23,12 +23,12 @@ jobs:
           cd "$RUNNER_TEMP/leela-source"
           UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/leela-env" uv sync --locked --extra dev --extra django
           echo "$RUNNER_TEMP/leela-env/bin" >> "$GITHUB_PATH"
-      - name: Fresh serial and planned attempts on one runner, no selector-only preflight
+      - name: Bounded same-selector sealed/live timing, only mutant 131
         run: |
-          PYTHONPATH="$RUNNER_TEMP/leela-source/src:$GITHUB_WORKSPACE" python -m scripts.fresh_hosted_diagnosis \
+          PYTHONPATH="$RUNNER_TEMP/leela-source/src:$GITHUB_WORKSPACE" python -m scripts.same_selector_timing \
             --root "$RUNNER_TEMP/leela-source" \
             --inputs "$GITHUB_WORKSPACE/diagnostics/cd06f3be" \
-            --output "$RUNNER_TEMP/fresh-four-diagnosis" --timeout 950
+            --output "$RUNNER_TEMP/fresh-four-diagnosis"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import json
+import io
+from dataclasses import asdict
 import math
 from pathlib import Path
 import runpy
@@ -121,6 +123,84 @@ def install(config, observer):
     """Observe the real baseline without changing arguments, results or selection."""
     from pytest_leela import engine, runner
 
+    # Retain this module object across target cleanup/reimports. Its ContextVars
+    # are not necessarily those owned by a later sys.modules entry.
+    from pytest_leela import runner_evidence as evidence
+
+    original_session_run = runner.InnerSession.run
+    original_mutant_run = engine.run_tests_for_mutant
+    occurrence = None
+
+    def mutant_run(mutant, *args, **kwargs):
+        nonlocal occurrence
+        if observer.runner is not None or occurrence is not None:
+            return original_mutant_run(mutant, *args, **kwargs)
+        occurrence = {"identity": asdict(mutant), "attempt": 0}
+        try:
+            return original_mutant_run(mutant, *args, **kwargs)
+        finally:
+            occurrence = None
+
+    def session_run(session):
+        current = occurrence or evidence._occurrence.get()
+        if observer.runner is not None or current is None:
+            return original_session_run(session)
+        # Independent diagnostic counter: never increment the library scope.
+        current = dict(current) if occurrence is None else current
+        current["attempt"] += 1
+        attempt_number = current["attempt"]
+        ids = list(session.test_ids or [])
+        times = session.test_times
+        values = {node: times.get(node, 1.0) for node in ids} if times is not None else None
+        session.capture_evidence = True
+        original_watchdog = session._observe_watchdog
+        armed = None
+        alarm_armed = None
+
+        def watchdog(path):
+            nonlocal armed, alarm_armed
+            original_watchdog(path)
+            if path == "timer-armed":
+                armed = time.monotonic()
+            if path == "alarm-armed":
+                alarm_armed = time.monotonic()
+            if path in ("alarm-interrupt", "timer-fired"):
+                # Flush at the deadline, not just after possibly blocked cleanup.
+                observer.record("runner-deadline", occurrence=current["identity"],
+                    attempt=attempt_number, path=path, monotonic=time.monotonic(),
+                    armed_monotonic=armed, deadline_seconds=session.timeout_seconds,
+                    nominal_cooperative_deadline_monotonic=(armed + session.timeout_seconds
+                        if armed is not None and session.timeout_seconds is not None else None),
+                    alarm_armed_monotonic=alarm_armed,
+                    hard_interrupt_seconds=(session.timeout_seconds + 1.0
+                        if alarm_armed is not None else None),
+                    selected_sum_seconds=sum(values.values()) if values is not None else None,
+                    snapshot=session.deadline_snapshot)
+
+        session._observe_watchdog = watchdog
+        try:
+            return original_session_run(session)
+        finally:
+            # Use the existing schema, but a private buffer and copied scope.
+            # No sink open/close, imported-module dependence or duplicate writes
+            # to the library sidecar. Serialization happens outside selected tests.
+            session._observe_watchdog = original_watchdog
+            buffer = io.StringIO()
+            token = evidence._stream.set(buffer)
+            scope_token = evidence._occurrence.set({"identity": current["identity"], "attempt": attempt_number - 1})
+            try:
+                evidence.write_attempt(session)
+            finally:
+                evidence._occurrence.reset(scope_token)
+                evidence._stream.reset(token)
+            record = json.loads(buffer.getvalue())
+            record["deadline_input"] = dict(
+                formula="max(2 * selected_sum_seconds + 1.0, 5.0)",
+                selected_times=values,
+                missing_nodes=[node for node in ids if times is not None and node not in times],
+                selected_sum_seconds=sum(values.values()) if values is not None else None)
+            observer.record("runner-attempt", record=record)
+
     original = engine.run_baseline
     original_run = runner.InnerSession._run_pytest
     config.pluginmanager.register(Progress(observer, 'initial'), 'host-observer-progress')
@@ -161,6 +241,10 @@ def install(config, observer):
             pytest.main = main
             observer.runner = previous_runner
 
+    engine.run_tests_for_mutant = mutant_run
+    runner.InnerSession.run = session_run
+    config.add_cleanup(lambda: setattr(engine, "run_tests_for_mutant", original_mutant_run))
+    config.add_cleanup(lambda: setattr(runner.InnerSession, "run", original_session_run))
     engine.run_baseline = baseline
     runner.InnerSession._run_pytest = observed_run
     config.add_cleanup(lambda: setattr(engine, 'run_baseline', original))
