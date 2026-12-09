@@ -95,3 +95,60 @@ since Celery remains optional. Do not merge without reviewing those results.
 No held PR, opt-in proposal #107, version, lockfile, release configuration or CI
 gate was changed. The `pytest-describe` convention in `AGENTS.md` also applies
 to replayed or follow-up changes before publication.
+
+## PR #108 CI follow-up (exact base ef52d2b)
+
+This follow-up is **tests only**, plus this evidence: production design remains
+pending review. No production source, dependency, lockfile, CI gate, version,
+merge or release change is included.
+
+The public checks API for `ef52d2bafb37f5669f8539786a2290c6d68d8ada`
+shows both build matrix jobs failed in run `48295350820`; lockfile and
+pytest-floor passed. Downloading job logs from this checkout returned HTTP 403,
+so the three exact remaining sites supplied with the ticket were replayed
+locally rather than claiming access to those logs.
+
+Added six synthetic `pytest-describe` examples in
+`tests/leela/describe_celery_registry.py`:
+
+* Loaded/evicted module crossed with project/unrelated filename: rediscover
+  only evicted project functions retained by a task method and a finalizer;
+  detach their entries/callbacks during the run, then restore exact identities.
+* Restore an owned entry even if the run never replaces it.
+* Restore an unrelated prior entry when its name was temporarily reused by an
+  owned task, preserving registry identity and unrelated entries.
+
+On Python **3.13.13 and 3.14.5**, each exact single mutant was independently
+executed through `run_tests_for_mutant` after a clean passing baseline:
+
+| Site | Mutation | New behavioral killing example |
+| --- | --- | --- |
+| 50:20 | `NotIn` -> `In` | `it_only_rediscovers_evicted_project_functions[project-path-evicted]` |
+| 94:27 | `Or` -> `And` | `it_only_rediscovers_evicted_project_functions[project-path-evicted]` |
+| 94:42 | `In` -> `NotIn` | `it_restores_prior_entries_when_either_ownership_or_name_was_touched[replaced-unrelated]` |
+
+Every result was `killed`, with `error=None` and a verified killing test.
+No combined mutation or production-file editing was used for this proof.
+
+Additional local results:
+
+* Full ordinary suite: **1,804 passed** on each Python version, with optional
+  Celery 5.6.3 installed for the real synthetic replay.
+* Focused collection: **13 examples** on each version.
+* Strict mypy: passed on both; existing flake8 error selectors: passed on both
+  (local `.tools/` runtime/artifacts excluded, no tracked source excluded).
+* Focused `celery_state.py` Leela self-check: **18/18 killed**, 2 type-pruned,
+  on both versions. Also **18/18 killed** on 3.14 after uninstalling optional
+  Celery, matching ordinary CI dependencies (8 passed, 5 optional skips).
+* `uv lock --check` and `git diff --check`: passed.
+
+The full repository-wide mutation fanout has **not** been rerun locally, and
+no new hosted green CI result is claimed. Native publication must trigger and
+inspect the existing unchanged PR workflow before declaring CI complete.
+
+Normal HTTPS push to the existing branch was attempted but credentials are
+unavailable (`could not read Username`). Recoverable follow-up bundle, exact
+replay script, validation logs, and publisher instructions are saved under
+`.tools/artifacts/336be955/`. Use the existing PR branch only; do not merge,
+release, change production design, bypass checks, or publish unrelated work.
+The `pytest-describe` contributor convention continues to apply.
