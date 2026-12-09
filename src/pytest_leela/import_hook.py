@@ -60,6 +60,10 @@ class MutantApplier(ast.NodeTransformer):
             and node.lineno == self.mutant.point.lineno
             and hasattr(node, "col_offset")
             and node.col_offset == self.mutant.point.col_offset
+            and (self.mutant.point.end_lineno is None
+                 or getattr(node, "end_lineno", None) == self.mutant.point.end_lineno)
+            and (self.mutant.point.end_col_offset is None
+                 or getattr(node, "end_col_offset", None) == self.mutant.point.end_col_offset)
         )
 
     def visit_BinOp(self, node: ast.BinOp) -> ast.AST:

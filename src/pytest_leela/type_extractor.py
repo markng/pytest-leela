@@ -336,7 +336,8 @@ def _infer_compare_type(node: ast.Compare, func: _FuncInfo) -> str | None:
 
 
 def _find_node_at(
-    tree: ast.AST, lineno: int, col_offset: int, node_type: str
+    tree: ast.AST, lineno: int, col_offset: int, node_type: str,
+    end_lineno: int | None = None, end_col_offset: int | None = None,
 ) -> ast.AST | None:
     """Find an AST node at a specific location."""
     for node in ast.walk(tree):
@@ -346,6 +347,8 @@ def _find_node_at(
             and hasattr(node, "col_offset")
             and node.col_offset == col_offset
             and type(node).__name__ == node_type
+            and (end_lineno is None or getattr(node, "end_lineno", None) == end_lineno)
+            and (end_col_offset is None or getattr(node, "end_col_offset", None) == end_col_offset)
         ):
             return node
     return None
@@ -358,6 +361,8 @@ def _type_came_from_dataflow(
     tree: ast.AST,
     point_lineno: int,
     point_col_offset: int,
+    end_lineno: int | None = None,
+    end_col_offset: int | None = None,
 ) -> bool:
     """Return True when *inferred_type* was sourced from the assignment environment.
 
@@ -382,7 +387,7 @@ def _type_came_from_dataflow(
         return False
 
     if point_node_type == "BinOp":
-        node = _find_node_at(tree, point_lineno, point_col_offset, "BinOp")
+        node = _find_node_at(tree, point_lineno, point_col_offset, "BinOp", end_lineno, end_col_offset)
         if isinstance(node, ast.BinOp):
             return _operand_from_env_not_param(node.left, env, param_types) or (
                 _infer_expr_type(node.left, func, env) is None
@@ -462,7 +467,8 @@ def enrich_mutation_points(
             inferred_type = func.return_type
 
         elif point.node_type == "BinOp":
-            node = _find_node_at(tree, point.lineno, point.col_offset, "BinOp")
+            node = _find_node_at(tree, point.lineno, point.col_offset, "BinOp",
+                                 point.end_lineno, point.end_col_offset)
             if isinstance(node, ast.BinOp):
                 inferred_type = _infer_binop_type(node, func)
 
@@ -494,6 +500,8 @@ def enrich_mutation_points(
                 tree,
                 point.lineno,
                 point.col_offset,
+                point.end_lineno,
+                point.end_col_offset,
             )
             if from_dataflow:
                 stats.from_assignment_dataflow += 1

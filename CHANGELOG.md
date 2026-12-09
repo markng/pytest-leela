@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Identify generated nested arithmetic mutation sites by their full AST span,
+  so expressions such as `a + b + c` mutate only one operator at a time.
+  Type enrichment and ordering hints distinguish the same sites.
+
 ## 0.25.2 — 2026-12-08
 
 ### Fixed

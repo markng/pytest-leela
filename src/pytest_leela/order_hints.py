@@ -70,8 +70,10 @@ def mutation_fingerprint(mutant: Mutant, source: str, root: Path) -> str | None:
     else:
         names, line, _, digest = scope
         location = ["function", names, digest, point.lineno - line]
+    # Keep end lines relative too, so unrelated preceding edits retain hints.
+    end_line = None if point.end_lineno is None else point.end_lineno - point.lineno
     return _digest([relative, location, point.col_offset, point.node_type,
-                    point.original_op, mutant.replacement_op])
+                    point.original_op, mutant.replacement_op, end_line, point.end_col_offset])
 
 
 class OrderHints:

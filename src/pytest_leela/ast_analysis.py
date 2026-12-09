@@ -94,6 +94,8 @@ class _MutationPointCollector(ast.NodeVisitor):
                     node_type="BinOp",
                     original_op=op_name,
                     inferred_type=None,  # Filled in by type_extractor
+                    end_lineno=node.end_lineno,
+                    end_col_offset=node.end_col_offset,
                 )
             )
         self.generic_visit(node)
