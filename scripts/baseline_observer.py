@@ -1,6 +1,7 @@
 """Opt-in metadata-only observer, independent of faulthandler timers."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import math
 from pathlib import Path
@@ -10,6 +11,24 @@ import threading
 import time
 
 import pytest
+
+
+@contextmanager
+def _without_evidence():
+    """Clear only the inherited writer; do not enter the target event sink.
+
+    This branch diagnostic deliberately uses the pinned runner's ContextVar.
+    evidence_stream(None) also opens open_mutant_events(None): under outer
+    coverage that falsely attributes the sink's guard to every nested runner
+    test. We neither own nor close the inherited stream here.
+    """
+    from pytest_leela.runner_evidence import _stream
+
+    token = _stream.set(None)
+    try:
+        yield
+    finally:
+        _stream.reset(token)
 
 
 class Observer:
@@ -101,7 +120,6 @@ class Progress:
 def install(config, observer):
     """Observe the real baseline without changing arguments, results or selection."""
     from pytest_leela import engine, runner
-    from pytest_leela.runner_evidence import evidence_stream
 
     original = engine.run_baseline
     original_run = runner.InnerSession._run_pytest
@@ -113,7 +131,7 @@ def install(config, observer):
             # The outer plugin opens its sidecar before Engine.run. Baseline
             # tests must see the ordinary default context, including plugin
             # ordering and nested evidence-stream reset semantics.
-            with evidence_stream(None):
+            with _without_evidence():
                 return original(*args, **kwargs)
         finally:
             observer.record('baseline-end')
@@ -133,7 +151,7 @@ def install(config, observer):
                                  Progress(observer, 'mutant' if session.finder else 'baseline')]
             # capture_evidence and the phase plugin were set on the actual
             # session already. Do not leak its stream into tests it executes.
-            with evidence_stream(None):
+            with _without_evidence():
                 return main(*args, **kwargs)
 
         pytest.main = observed_main

@@ -2,14 +2,13 @@
 
 ## Status
 
-**Plan-contract audit implemented and locally verified; hosted root cause still open.**
-See [PLAN-CONTRACT.md](PLAN-CONTRACT.md) for the exact sealed shared fingerprint,
-focused observer controls, real-entrypoint refusal regression, 1778 passing suite
-tests, retained evidence, and the remaining blocker. Ticket-supplied hosted run
-48212715011 passed all 1723 baseline tests per lane, then refused plan parity;
-no targeted mutation ran and no outer timeout occurred. The existing protected
-publication route owns the next hosted replay. Earlier observer repair evidence
-is retained in [OBSERVER-REPAIR.md](OBSERVER-REPAIR.md).
+**Sink-membership divergence reproduced and repaired in the branch observer.**
+See [SINK-MEMBERSHIP.md](SINK-MEMBERSHIP.md) for causal red/green tests, exact
+44-selector union across 1723 passing pinned-source tests, complete 1780-test
+suite, limitations and operator handoff. No new hosted run was dispatched;
+native full-fingerprint and four-mutant verification remain pending.
+Historical evidence remains in [PLAN-CONTRACT.md](PLAN-CONTRACT.md) and
+[OBSERVER-REPAIR.md](OBSERVER-REPAIR.md).
 
 The ZIPs are byte-for-byte copies of the staged public evidence, validated
 against `scripts/matched_replay_evidence.py:ARTIFACTS`. Internal seals, hashes,

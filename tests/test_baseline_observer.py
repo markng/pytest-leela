@@ -148,3 +148,77 @@ finally:
         assert attempt['occurrence']['mutant_id'] == 424
         assert attempt['runner_thread_id'] == thread.ident
         assert attempt['mutated'] and attempt['phase'] == 'call'
+
+
+def describe_observer_event_sink_membership():
+    def it_does_not_attribute_diagnostic_isolation_to_nested_runner_tests(tmp_path):
+        """Real non-idempotent registration stays observed, not skipped/reset."""
+        import subprocess
+        import sys
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        negative = [
+            'tests/leela/describe_engine.py::describe_Engine_run::it_finds_and_kills_mutants_in_a_tiny_module',
+            'tests/leela/describe_runner.py::describe_same_failure_evidence::it_errors_on_non_idempotent_registration_after_an_engine_baseline',
+        ]
+        positive = 'tests/leela/describe_mutant_events.py::describe_mutant_events::it_closes_the_stream_when_the_run_fails'
+        code = '''
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import pytest
+from scripts.baseline_observer import Observer, install
+from pytest_leela.coverage_tracker import CoveragePlugin
+from pytest_leela import mutant_events, engine, runner
+sink = str(Path(mutant_events.__file__).resolve())
+coverage = CoveragePlugin({sink})
+cleanups = []
+observer = Observer(OUTPUT + '.stacks', 1, 120)
+config = SimpleNamespace(pluginmanager=pytest.PytestPluginManager(), add_cleanup=cleanups.append)
+original = (engine.run_baseline, runner.InnerSession._run_pytest, pytest.main)
+if OBSERVED:
+    install(config, observer)
+try:
+    status = pytest.main(['-q', '-p', 'no:leela', '--override-ini=addopts=', *IDS], plugins=[coverage])
+    assert status == 0, status
+finally:
+    for cleanup in reversed(cleanups): cleanup()
+    observer.stream.close()
+assert (engine.run_baseline, runner.InnerSession._run_pytest, pytest.main) == original
+Path(OUTPUT).write_text(json.dumps(sorted(coverage.coverage_map.tests_for(sink, 19))))
+'''
+        memberships = []
+        for observed in (False, True):
+            output = tmp_path / str(observed)
+            result = subprocess.run([sys.executable, '-c',
+                f'OUTPUT={str(output)!r}\nOBSERVED={observed!r}\nIDS={negative + [positive]!r}\n' + code],
+                cwd=root, text=True, capture_output=True, timeout=90)
+            assert result.returncode == 0, result.stdout + result.stderr
+            memberships.append(json.loads(output.read_text()))
+            if observed:
+                rows = [json.loads(line) for line in Path(str(output) + '.stacks').read_text().splitlines()]
+                # Non-idempotent test must really traverse the observed baseline.
+                assert sum(row['event'] == 'baseline-start' for row in rows) >= 2
+        assert memberships[0] == [positive]
+        assert memberships[1] == memberships[0], memberships
+
+    def it_restores_the_writer_on_nested_exception_without_opening_or_closing_a_sink(tmp_path, monkeypatch):
+        from scripts.baseline_observer import _without_evidence
+        from pytest_leela import runner_evidence
+        path = tmp_path / 'attempts'
+        with runner_evidence.evidence_stream(str(path)):
+            writer = runner_evidence._stream.get()
+            def forbidden(*args, **kwargs):
+                raise AssertionError('diagnostic isolation entered the event sink')
+            monkeypatch.setattr(runner_evidence, 'open_mutant_events', forbidden)
+            with pytest.raises(RuntimeError, match='nested failure'):
+                with _without_evidence():
+                    assert not runner_evidence.enabled()
+                    with _without_evidence():
+                        assert not runner_evidence.enabled()
+                    assert not runner_evidence.enabled()
+                    raise RuntimeError('nested failure')
+            assert runner_evidence._stream.get() is writer
+            assert not writer.closed
+        assert writer.closed
+        assert not runner_evidence.enabled()
