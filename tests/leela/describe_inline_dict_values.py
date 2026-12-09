@@ -2,6 +2,7 @@
 import ast
 import json
 import subprocess
+from dataclasses import replace
 
 import pytest
 
@@ -68,6 +69,31 @@ def describe_inline_dictionary_value_proposal():
             values = [v for n in ast.walk(expected) if isinstance(n, ast.Dict) for v in n.values]
             values[i].value = ""
             assert ast.dump(tree, include_attributes=True) == ast.dump(expected, include_attributes=True)
+
+    @pytest.mark.parametrize(
+        "node_type, original_op, replacement_op",
+        [
+            ("Constant", "other", "other"),
+            ("Constant", "other", "empty_str"),
+            ("Constant", "str_literal", "other"),
+            ("Constant", "str_literal", "empty_str"),
+            ("DictValue", "other", "other"),
+            ("DictValue", "other", "empty_str"),
+            ("DictValue", "str_literal", "other"),
+        ],
+    )
+    def it_rejects_every_invalid_guard_combination_at_a_matching_value(
+        node_type, original_op, replacement_op,
+    ):
+        # All seven invalid rows of the three-part guard must be no-ops,
+        # even when the complete source span matches an eligible literal.
+        point = find_mutation_points(SOURCE, "subject.py", "subject")[0]
+        point = replace(point, node_type=node_type, original_op=original_op)
+        tree, applied = apply_mutation(SOURCE, Mutant(point, replacement_op, 0))
+        assert not applied
+        assert ast.dump(tree, include_attributes=True) == ast.dump(
+            ast.parse(SOURCE), include_attributes=True,
+        )
 
     def it_limits_eligibility_to_direct_nonempty_string_values():
         source = '''\
