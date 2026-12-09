@@ -111,3 +111,79 @@ def describe_selective_celery_transaction():
             assert app.finalized is False
         assert state._tls.current_app is apps[0]
         assert state.default_app is apps[1]
+
+
+def describe_retained_celery_registrations():
+    @pytest.fixture
+    def state(monkeypatch):
+        from types import SimpleNamespace
+
+        apps = []
+        state = SimpleNamespace(
+            _on_app_finalizers=set(), _get_active_apps=lambda: apps,
+            _tls=SimpleNamespace(current_app=None), default_app=None,
+        )
+        monkeypatch.setitem(sys.modules, "celery._state", state)
+        return state, apps
+
+    @pytest.mark.parametrize("loaded", [False, True], ids=["evicted", "loaded"])
+    @pytest.mark.parametrize("covered", [False, True], ids=["unrelated-path", "project-path"])
+    def it_only_rediscovers_evicted_project_functions(state, monkeypatch,
+                                                     tmp_path, loaded, covered):
+        from types import ModuleType, SimpleNamespace
+        from pytest_leela.celery_state import refresh_celery_tasks
+
+        celery, apps = state
+        module_name = "public_synthetic_retained_tasks"
+        filename = str(tmp_path / "retained_tasks.py")
+        namespace = {"__name__": module_name}
+        exec(compile("def run(self):\n    return 17\n", filename, "exec"), namespace)
+        task = type("Task", (), {"__module__": module_name, "run": namespace["run"]})()
+        registry = {"retained": task}
+        apps.append(SimpleNamespace(_tasks=registry))
+        if loaded:
+            monkeypatch.setitem(sys.modules, module_name, ModuleType(module_name))
+        else:
+            monkeypatch.delitem(sys.modules, module_name, raising=False)
+
+        def finalizer(fun):
+            return lambda app: fun(app)
+
+        callback = finalizer(namespace["run"])
+        celery._on_app_finalizers.add(callback)
+        def contains(path):
+            return path == filename and covered
+
+        with refresh_celery_tasks(frozenset(), contains):
+            if not loaded and covered:
+                assert registry == {}
+                assert celery._on_app_finalizers == set()
+            else:
+                assert registry == {"retained": task}
+                assert registry["retained"] is task
+                assert celery._on_app_finalizers == {callback}
+        assert registry == {"retained": task}
+        assert registry["retained"] is task
+        assert celery._on_app_finalizers == {callback}
+
+    @pytest.mark.parametrize("collision", [False, True], ids=["unreplaced-owned", "replaced-unrelated"])
+    def it_restores_prior_entries_when_either_ownership_or_name_was_touched(state, collision):
+        from types import SimpleNamespace
+        from pytest_leela.celery_state import refresh_celery_tasks
+
+        _, apps = state
+        owned_type = type("Task", (), {"__module__": "public.synthetic.tasks"})
+        prior = object() if collision else owned_type()
+        unrelated = object()
+        registry = {"prior": prior, "unrelated": unrelated}
+        app = SimpleNamespace(_tasks=registry)
+        apps.append(app)
+        with refresh_celery_tasks(frozenset({"public.synthetic.tasks"})):
+            assert registry == ({"prior": prior, "unrelated": unrelated} if collision
+                                else {"unrelated": unrelated})
+            if collision:
+                registry["prior"] = owned_type()
+        assert app._tasks is registry
+        assert registry == {"prior": prior, "unrelated": unrelated}
+        assert registry["prior"] is prior
+        assert registry["unrelated"] is unrelated
