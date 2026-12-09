@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.25.3 — 2026-12-09
 
 ### Fixed
 
@@ -8,7 +8,14 @@
   so expressions such as `a + b + c` mutate only one operator at a time.
   Type enrichment and ordering hints distinguish the same sites. Preserve legacy
   ordering hints for unchanged no-span sites without reusing potentially
-  conflated arithmetic hints.
+  conflated arithmetic hints. (#104)
+- Keep timeouts distinct from assertion kills in shard receipt totals, preserving
+  receipt correctness and legacy join compatibility. (#92, #100)
+
+### Changed
+
+- Rewrite the README with a working quick start and focused documentation guides;
+  use a concise package description on PyPI. (#93)
 
 ## 0.25.2 — 2026-12-08
 

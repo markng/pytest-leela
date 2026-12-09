@@ -275,7 +275,7 @@ wheels = [
 
 [[package]]
 name = "pytest-leela"
-version = "0.25.2"
+version = "0.25.3"
 source = { editable = "." }
 dependencies = [
     { name = "pytest" },
