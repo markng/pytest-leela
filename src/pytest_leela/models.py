@@ -46,6 +46,10 @@ class MutationPoint:
     node_type: str  # "BinOp", "Compare", "BoolOp", "UnaryOp", "Return"
     original_op: str  # "Add", "Lt", "And", "True", etc.
     inferred_type: str | None  # "int", "str", "bool", "Optional[int]", None
+    # BinOps can share their start (a + b + c); the full span identifies one.
+    # Defaults preserve manually constructed historical mutation points.
+    end_lineno: int | None = None
+    end_col_offset: int | None = None
 
 
 @dataclass(frozen=True)
