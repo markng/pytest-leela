@@ -41,6 +41,7 @@ _STDLIB_PATH_MODULES = {
 
 import pytest
 
+from pytest_leela.concurrency import observe_inner_pytest
 from pytest_leela.import_hook import (
     _exception_evidence,
     _evict_module,
@@ -50,6 +51,7 @@ from pytest_leela.import_hook import (
     remove_hook,
 )
 from pytest_leela.models import Mutant, MutantResult
+from pytest_leela.celery_state import refresh_celery_tasks
 
 # Pre-cache Django's clear_url_caches at import time.  Doing the import
 # inside _clear_framework_caches() is fragile: during self-mutation the
@@ -731,6 +733,16 @@ class InnerSession:
     def run(self) -> InnerSession:
         """Evict, run pytest in-process, restore interpreter state."""
         start = time.monotonic()
+        modules = self.known_user_modules
+        if modules is None:
+            modules = self.scope.module_names()
+        modules = modules | frozenset(self._target_module_names())
+        with refresh_celery_tasks(modules, self.scope.contains):
+            self._run_evicted()
+        self.elapsed = time.monotonic() - start
+        return self
+
+    def _run_evicted(self) -> None:
         self._evict()
         try:
             self._run_pytest()
@@ -751,8 +763,6 @@ class InnerSession:
             # assertion rewriter → PurePath → import ntpath → recursion.
             for mod_name, mod_obj in _STDLIB_PATH_MODULES.items():
                 sys.modules.setdefault(mod_name, mod_obj)
-        self.elapsed = time.monotonic() - start
-        return self
 
     def _run_pytest(self) -> None:
         # Snapshot sys.meta_path and sys.modules right BEFORE the inner
@@ -793,6 +803,7 @@ class InnerSession:
                 contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(io.StringIO()),
                 _interrupt_blocked_run(timeout_seconds, self.timed_out),
+                observe_inner_pytest(self.finder is not None, plugins),
             ):
                 self.exit_code = pytest.main(self._args(), plugins=plugins)
         except KeyboardInterrupt:

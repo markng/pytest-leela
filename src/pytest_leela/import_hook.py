@@ -11,7 +11,7 @@ import sys
 import types
 from typing import Any
 
-from pytest_leela.ast_analysis import eligible_assignment_rhs, is_bare_predicate
+from pytest_leela.ast_analysis import eligible_assignment_rhs, inline_dict_string_values, is_bare_predicate
 from pytest_leela.models import Mutant
 from pytest_leela.module_bindings import detach_owned_child
 
@@ -89,6 +89,19 @@ class MutantApplier(ast.NodeTransformer):
             if op_class is not None:
                 node.op = op_class()
                 self.applied = True
+        return self.generic_visit(node)
+
+    def visit_Dict(self, node: ast.Dict) -> ast.AST:
+        if (
+            self.mutant.point.node_type == "DictValue"
+            and self.mutant.point.original_op == "str_literal"
+            and self.mutant.replacement_op == "empty_str"
+        ):
+            for value in inline_dict_string_values(node):
+                if self._matches(value):
+                    value.value = ""
+                    self.applied = True
+                    break
         return self.generic_visit(node)
 
     def visit_Assign(self, node: ast.Assign | ast.AnnAssign) -> ast.AST:
