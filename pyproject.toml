@@ -33,6 +33,7 @@ mcp = ["mcp>=1.30,<2"]
 dev = [
     "mcp>=1.30,<2",
     "pytest-describe>=2.0",
+    "pytest-cov>=6",
     "pytest-xdist>=3.0",
     "mypy",
     "django-stubs",
