@@ -78,7 +78,9 @@ class CoveragePlugin:
         for module in list(sys.modules.values()):
             if not isinstance(module, types.ModuleType):
                 continue
-            namespace = vars(module)
+            # The base descriptor bypasses LazyLoader and user attribute hooks,
+            # including a module subclass's __dict__ property.
+            namespace = vars(types.ModuleType)["__dict__"].__get__(module)
             if namespace.get("__file__") not in self.target_files:
                 continue
             for value in list(namespace.values()):
