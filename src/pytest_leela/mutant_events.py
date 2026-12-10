@@ -56,6 +56,8 @@ def write_mutant_event(
         "verdict": "timeout" if timing.timed_out else timing.status,
         "wall_time_seconds": timing.wall_time_seconds,
     }
+    if timing.assertion_backed and timing.status == "killed" and not timing.timed_out:
+        record["assertion_backed"] = True
     try:
         stream.write(json.dumps(record) + "\n")
         stream.flush()

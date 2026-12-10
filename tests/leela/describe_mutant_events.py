@@ -61,25 +61,26 @@ def describe_jsonl_cli():
             import time
             import subject
 
-            def test_first():
-                assert subject.first() == 1
+            def describe_subject():
+                def it_first():
+                    assert subject.first() == 1
 
-            def test_second():
-                value = subject.second()
-                if value is None:
-                    Path("second-blocked").touch()
-                    deadline = time.monotonic() + 30
-                    while not Path("release-second").exists():
-                        if time.monotonic() >= deadline:
-                            Path("fixture-timeout").touch()
-                            raise RuntimeError("test barrier timed out")
-                        time.sleep(0.01)
-                    Path("second-released").touch()
-                try:
-                    assert value == 2
-                except AssertionError:
-                    Path("second-behavior-failed").touch()
-                    raise
+                def it_second():
+                    value = subject.second()
+                    if value is None:
+                        Path("second-blocked").touch()
+                        deadline = time.monotonic() + 30
+                        while not Path("release-second").exists():
+                            if time.monotonic() >= deadline:
+                                Path("fixture-timeout").touch()
+                                raise RuntimeError("test barrier timed out")
+                            time.sleep(0.01)
+                        Path("second-released").touch()
+                    try:
+                        assert value == 2
+                    except AssertionError:
+                        Path("second-behavior-failed").touch()
+                        raise
         """
         )
         path = pytester.path / "events.jsonl"
@@ -133,8 +134,8 @@ def describe_jsonl_cli():
         report, _ = json.JSONDecoder().raw_decode(report_json)
         (file_data,) = report["files"].values()
         assert [mutant["killing_test"]["id"] for mutant in file_data["mutants"]] == [
-            "test_subject.py::test_first",
-            "test_subject.py::test_second",
+            "test_subject.py::describe_subject::it_first",
+            "test_subject.py::describe_subject::it_second",
         ]
         events = _read_events(path)
         assert events[:1] == early
@@ -157,6 +158,7 @@ def describe_jsonl_cli():
                 "original_op": "assignment",
                 "replacement_op": "rhs_to_none",
                 "verdict": "killed",
+                "assertion_backed": True,
             }
         assert "Overall: 2/2 killed" in log.read_text()
 
