@@ -1,0 +1,292 @@
+{
+  "versions": {
+    "pytest-leela": "0.26.2",
+    "pytest": "9.2.0",
+    "pytest-describe": "3.2.0"
+  },
+  "local_import": false,
+  "collection_exit": 0,
+  "clean_exit": 0,
+  "serial_exit": 0,
+  "native_exit": 0,
+  "collected": [
+    [
+      "test_calc.py::describe_calculator::describe_nested::it_increases[0]",
+      "test_calc.py::describe_calculator::describe_nested::it_increases[1]",
+      "test_calc.py::describe_calculator::describe_nested::it_increases[2]",
+      "test_calc.py::describe_calculator::describe_nested::it_increases[3]",
+      "test_calc.py::describe_calculator::describe_nested::it_increases[4]",
+      "test_calc.py::describe_calculator::describe_nested::it_increases[5]",
+      "test_calc.py::describe_calculator::describe_nested::it_doubles[0]",
+      "test_calc.py::describe_calculator::describe_nested::it_doubles[1]",
+      "test_calc.py::describe_calculator::describe_nested::it_doubles[2]",
+      "test_calc.py::describe_calculator::describe_nested::it_doubles[3]",
+      "test_calc.py::describe_calculator::describe_nested::it_doubles[4]",
+      "test_calc.py::describe_calculator::describe_nested::it_doubles[5]",
+      "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-2]",
+      "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-1]",
+      "test_calc.py::describe_calculator::describe_nested::it_checks_sign[0]",
+      "test_calc.py::describe_calculator::describe_nested::it_checks_sign[1]",
+      "test_calc.py::describe_calculator::describe_nested::it_checks_sign[2]"
+    ]
+  ],
+  "mutants": [
+    {
+      "id": 0,
+      "serial": "killed",
+      "selected": [
+        "test_calc.py::describe_calculator::describe_nested::it_increases[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[2]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[3]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[4]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[5]"
+      ],
+      "covering": [
+        "test_calc.py::describe_calculator::describe_nested::it_increases[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[2]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[3]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[4]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[5]"
+      ],
+      "executed": [
+        "test_calc.py::describe_calculator::describe_nested::it_increases[0]"
+      ],
+      "cold_selected_exit": 1,
+      "cold_full_exit": 1,
+      "materialized_sha256": "097e6e130008fc2b2f1f953e48f968d0f8eaf3c95354463440d68c930a624804"
+    },
+    {
+      "id": 1,
+      "serial": "killed",
+      "selected": [
+        "test_calc.py::describe_calculator::describe_nested::it_increases[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[2]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[3]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[4]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[5]"
+      ],
+      "covering": [
+        "test_calc.py::describe_calculator::describe_nested::it_increases[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[2]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[3]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[4]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[5]"
+      ],
+      "executed": [
+        "test_calc.py::describe_calculator::describe_nested::it_increases[0]"
+      ],
+      "cold_selected_exit": 1,
+      "cold_full_exit": 1,
+      "materialized_sha256": "98fec5ac916ea130922217efeee43c6a1ab7c63b4936111d6fc260d87926ec47"
+    },
+    {
+      "id": 2,
+      "serial": "killed",
+      "selected": [
+        "test_calc.py::describe_calculator::describe_nested::it_increases[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[2]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[3]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[4]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[5]"
+      ],
+      "covering": [
+        "test_calc.py::describe_calculator::describe_nested::it_increases[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[2]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[3]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[4]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[5]"
+      ],
+      "executed": [
+        "test_calc.py::describe_calculator::describe_nested::it_increases[0]"
+      ],
+      "cold_selected_exit": 1,
+      "cold_full_exit": 1,
+      "materialized_sha256": "4aa24d0877af812c8718a0b62f9c80b9dbb4d29042e219ce032622a06c043c07"
+    },
+    {
+      "id": 3,
+      "serial": "killed",
+      "selected": [
+        "test_calc.py::describe_calculator::describe_nested::it_increases[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[2]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[3]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[4]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[5]"
+      ],
+      "covering": [
+        "test_calc.py::describe_calculator::describe_nested::it_increases[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[2]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[3]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[4]",
+        "test_calc.py::describe_calculator::describe_nested::it_increases[5]"
+      ],
+      "executed": [
+        "test_calc.py::describe_calculator::describe_nested::it_increases[0]"
+      ],
+      "cold_selected_exit": 1,
+      "cold_full_exit": 1,
+      "materialized_sha256": "c06b325e2ca6099a2c3dfee8e61d7a21e69ae6fd7c0072d6e7ca8d97123b36e6"
+    },
+    {
+      "id": 4,
+      "serial": "killed",
+      "selected": [
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[2]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[3]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[4]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[5]"
+      ],
+      "covering": [
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[2]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[3]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[4]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[5]"
+      ],
+      "executed": [
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[0]"
+      ],
+      "cold_selected_exit": 1,
+      "cold_full_exit": 1,
+      "materialized_sha256": "ea6007be5d4d4c87ee6f6f8217daf4fcd4318423943eae1fd6d328aac6ba7f2d"
+    },
+    {
+      "id": 5,
+      "serial": "killed",
+      "selected": [
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[2]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[3]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[4]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[5]"
+      ],
+      "covering": [
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[2]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[3]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[4]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[5]"
+      ],
+      "executed": [
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[0]"
+      ],
+      "cold_selected_exit": 1,
+      "cold_full_exit": 1,
+      "materialized_sha256": "df71cd9c6686f11d33df04a4f7a329ba774f8fb97b36929a3b4be65cf6352fbd"
+    },
+    {
+      "id": 6,
+      "serial": "killed",
+      "selected": [
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[2]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[3]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[4]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[5]"
+      ],
+      "covering": [
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[2]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[3]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[4]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[5]"
+      ],
+      "executed": [
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_doubles[1]"
+      ],
+      "cold_selected_exit": 1,
+      "cold_full_exit": 1,
+      "materialized_sha256": "f7d70d3753782c3cd10fca254726eee443bc85488286edae387234b7967ed652"
+    },
+    {
+      "id": 7,
+      "serial": "killed",
+      "selected": [
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-1]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-2]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[2]"
+      ],
+      "covering": [
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-1]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-2]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[2]"
+      ],
+      "executed": [
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-1]"
+      ],
+      "cold_selected_exit": 1,
+      "cold_full_exit": 1,
+      "materialized_sha256": "96712e186dc5bcb67ba77411e5bce0a2aa5c4374c6aeb495b6ec9590932e0137"
+    },
+    {
+      "id": 8,
+      "serial": "killed",
+      "selected": [
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-1]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-2]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[2]"
+      ],
+      "covering": [
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-1]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-2]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[2]"
+      ],
+      "executed": [
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-1]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-2]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[0]"
+      ],
+      "cold_selected_exit": 1,
+      "cold_full_exit": 1,
+      "materialized_sha256": "b087a4982419edb52ea99a3f0155d8c4b71cf1b8085efbdeea4ec209bba0cb15"
+    },
+    {
+      "id": 9,
+      "serial": "killed",
+      "selected": [
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-1]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-2]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[2]"
+      ],
+      "covering": [
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-1]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-2]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[0]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[1]",
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[2]"
+      ],
+      "executed": [
+        "test_calc.py::describe_calculator::describe_nested::it_checks_sign[-1]"
+      ],
+      "cold_selected_exit": 1,
+      "cold_full_exit": 1,
+      "materialized_sha256": "cfe81a16576a1e4f0b93000d3385e164c25b50cfb266d9d5e0a1d597b9f9ae1b"
+    }
+  ]
+}
