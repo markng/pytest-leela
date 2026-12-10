@@ -361,3 +361,38 @@ def describe_cli_private_errors():
         assert message in output.err
         assert "PRIVATE" not in output.err
         assert "/secret/path" not in output.err
+
+
+def describe_status_missing_and_exited_inputs():
+    def it_returns_an_empty_record_list_for_a_missing_journal(tmp_path):
+        from pytest_leela.mcp_status import rows
+
+        missing = tmp_path / "absent.jsonl"
+        assert rows(missing) == []
+        assert not missing.exists()
+
+    @pytest.mark.parametrize("watch", ["superseded", "unknown", "private-invalid-state"])
+    def it_preserves_known_invalidation_states_without_exposing_other_states(seam, watch):
+        reader, status, _ = seam
+        reader.journal.write_text(json.dumps(status | {"watch": watch}) + "\n")
+        snapshot = reader.snapshot()
+        assert snapshot["state"] == (watch if watch == "superseded" else "unknown")
+        assert snapshot["identity"] is None
+        assert snapshot["events"] == []
+        assert not snapshot["completion_verified"]
+        assert "private-invalid-state" not in json.dumps(snapshot)
+
+    @pytest.mark.parametrize("code,valid", [(0, True), (1, True), (2, False),
+                                             (True, False), (False, False), (0.0, False)])
+    def it_requires_both_integer_type_and_allowed_value_for_exit_status(seam, code, valid):
+        reader, status, path = seam
+        row = record() | {"file_path": str(reader.checkout / "subject.py")}
+        path.write_text(json.dumps(row) + "\n")
+        reader.journal.write_text(json.dumps(status | {
+            "watch": "process-exited", "exit_code": code, "events": str(path),
+        }) + "\n")
+        snapshot = reader.snapshot()
+        assert snapshot["state"] == ("process-exited" if valid else "unknown")
+        assert len(snapshot["events"]) == int(valid)
+        assert snapshot["identity"]["run"] == status["run_id"]
+        assert not snapshot["completion_verified"]
