@@ -3,6 +3,10 @@
 Ticket: `57adb139-ef1d-44ce-ac87-257dfe2d388f`, public `markng/pytest-leela`.
 Canonical base: `b982be61bc44e407f76c9a3d21766f301b594576` (0.26.0).
 
+For the subsequent recognized public reference and actual 0.26.2 measurements,
+see [P8 public PyMutBench probes](57adb139-public-pymutbench-0262.md). The source
+blocker and delivery environment described below are historical.
+
 ## Release and provenance
 
 Both the public GitHub latest-release API and PyPI identify **0.26.0**.
