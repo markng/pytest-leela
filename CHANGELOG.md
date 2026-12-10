@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.26.1 — Unreleased
+## 0.26.2 — 2026-12-10
+
+### Fixed
+
+- Preserve intentionally retained Django registry modules and the modules their
+  package ancestors reference during in-process pytest runs. This prevents false
+  failures caused by loading a second copy of a class used by the unchanged
+  baseline. (#115)
+
+## 0.26.1 — 2026-12-09
 
 ### Fixed
 
