@@ -41,6 +41,7 @@ _STDLIB_PATH_MODULES = {
 
 import pytest
 
+from pytest_leela.concurrency import observe_inner_pytest
 from pytest_leela.import_hook import (
     _exception_evidence,
     _evict_module,
@@ -802,6 +803,7 @@ class InnerSession:
                 contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(io.StringIO()),
                 _interrupt_blocked_run(timeout_seconds, self.timed_out),
+                observe_inner_pytest(self.finder is not None, plugins),
             ):
                 self.exit_code = pytest.main(self._args(), plugins=plugins)
         except KeyboardInterrupt:
