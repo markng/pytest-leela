@@ -46,6 +46,10 @@ class MutationPoint:
     node_type: str  # "BinOp", "Compare", "BoolOp", "UnaryOp", "Return"
     original_op: str  # "Add", "Lt", "And", "True", etc.
     inferred_type: str | None  # "int", "str", "bool", "Optional[int]", None
+    # BinOps can share their start (a + b + c); the full span identifies one.
+    # Defaults preserve manually constructed historical mutation points.
+    end_lineno: int | None = None
+    end_col_offset: int | None = None
 
 
 @dataclass(frozen=True)
@@ -75,6 +79,10 @@ class MutantTiming:
     mutant: Mutant
     status: MutantStatus
     wall_time_seconds: float
+    # Diagnostic for immediate progress logging; excluded from JSONL.
+    error: str | None = None
+    # Status remains the legacy scoring status for existing observers.
+    timed_out: bool = False
 
 
 @dataclass
@@ -95,12 +103,21 @@ class MutantResult:
     # Set by Engine when it measures the full runner call. The inner attempt's
     # elapsed time remains in time_seconds, even for a confirmed failure.
     wall_time_seconds: float | None = None
+    # Fresh call-phase failure only; never a timeout or confirmed setup error.
+    verified_killing_test: str | None = None
 
     def __post_init__(self) -> None:
         if self.killed and self.error is not None:
             raise ValueError(
                 f"a killed mutant cannot also carry an error: {self.error!r}"
             )
+
+    @property
+    def reporting_status(self) -> Literal["killed", "survived", "timeout", "error"]:
+        """Display-only outcome; legacy status/scoring deliberately stay unchanged."""
+        if self.killed and self.killing_test == "<timeout>":
+            return "timeout"
+        return self.status
 
     @property
     def status(self) -> MutantStatus:

@@ -69,6 +69,15 @@ def eligible_assignment_rhs(node: ast.Assign | ast.AnnAssign) -> ast.expr | None
     return None
 
 
+def inline_dict_string_values(node: ast.Dict) -> list[ast.Constant]:
+    """Direct nonempty string values of literal entries, never ** expansions."""
+    return [
+        value for key, value in zip(node.keys, node.values)
+        if key is not None and isinstance(value, ast.Constant)
+        and isinstance(value.value, str) and value.value
+    ]
+
+
 def is_bare_predicate(test: ast.expr) -> bool:
     """Match a name, attribute access, or call at the predicate root."""
     return isinstance(test, (ast.Name, ast.Attribute, ast.Call))
@@ -94,6 +103,8 @@ class _MutationPointCollector(ast.NodeVisitor):
                     node_type="BinOp",
                     original_op=op_name,
                     inferred_type=None,  # Filled in by type_extractor
+                    end_lineno=node.end_lineno,
+                    end_col_offset=node.end_col_offset,
                 )
             )
         self.generic_visit(node)
@@ -142,6 +153,23 @@ class _MutationPointCollector(ast.NodeVisitor):
                     col_offset=node.col_offset,
                     node_type="UnaryOp",
                     original_op=op_name,
+                    inferred_type=None,
+                )
+            )
+        self.generic_visit(node)
+
+    def visit_Dict(self, node: ast.Dict) -> None:
+        for value in inline_dict_string_values(node):
+            self.points.append(
+                MutationPoint(
+                    file_path=self.file_path,
+                    module_name=self.module_name,
+                    lineno=value.lineno,
+                    col_offset=value.col_offset,
+                    end_lineno=value.end_lineno,
+                    end_col_offset=value.end_col_offset,
+                    node_type="DictValue",
+                    original_op="str_literal",
                     inferred_type=None,
                 )
             )

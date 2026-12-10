@@ -9,11 +9,12 @@ import stat
 import textwrap
 from datetime import datetime, timezone
 from functools import partial
+from html import escape
 from typing import Any
 
 from pytest_leela.models import RunResult
 from pytest_leela.mutant_events import MutantEventsError
-from pytest_leela.output import _op_display
+from pytest_leela.output import _op_display, reporting_counts, reporting_score
 
 
 def _format_test_name(test_id: str) -> str:
@@ -191,19 +192,21 @@ def _build_report_data(result: RunResult) -> dict[str, Any]:
             "original": original_disp,
             "replacement": replacement_disp,
             "description": desc,
-            "killed": mr.killed,
-            "status": mr.status,
+            "killed": mr.reporting_status == "killed",
+            "status": mr.reporting_status,
             "error": mr.error,
             "tests_run": mr.tests_run,
             "time_seconds": mr.time_seconds,
             "wall_time_seconds": mr.wall_time_seconds,
             "killing_test": (
                 {"display": _format_test_name(mr.killing_test), "id": mr.killing_test}
-                if mr.killing_test
+                if mr.killing_test and mr.reporting_status == "killed"
                 else None
             ),
             "killing_tests": [
-                {"display": _format_test_name(t), "id": t} for t in mr.killing_tests
+                {"display": _format_test_name(t), "id": t}
+                for t in mr.killing_tests
+                if mr.reporting_status == "killed"
             ],
             "test_ids_run": [
                 {"display": _format_test_name(t), "id": t} for t in mr.test_ids_run
@@ -236,7 +239,8 @@ def _build_report_data(result: RunResult) -> dict[str, Any]:
         total = len(mutant_list)
         killed = sum(1 for m in mutant_list if m["status"] == "killed")
         survived = sum(1 for m in mutant_list if m["status"] == "survived")
-        errors = total - killed - survived
+        timeouts = sum(1 for m in mutant_list if m["status"] == "timeout")
+        errors = total - killed - survived - timeouts
         scored = killed + survived
         score = (killed / scored * 100.0) if scored > 0 else 0.0
 
@@ -249,6 +253,7 @@ def _build_report_data(result: RunResult) -> dict[str, Any]:
                 "killed": killed,
                 "survived": survived,
                 "errors": errors,
+                **({"timeouts": timeouts} if timeouts else {}),
                 "score": round(score, 2),
             },
         }
@@ -268,6 +273,7 @@ def _build_report_data(result: RunResult) -> dict[str, Any]:
                 )
     survived_index.sort(key=lambda x: (x["file"], x["lineno"]))
 
+    counts = reporting_counts(result.results)
     return {
         "version": 1,
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -275,10 +281,11 @@ def _build_report_data(result: RunResult) -> dict[str, Any]:
             "total_mutants": result.total_mutants,
             "mutants_tested": result.mutants_tested,
             "mutants_pruned": result.mutants_pruned,
-            "killed": result.killed,
+            "killed": counts["killed"],
+            "timeouts": counts["timeout"],
             "survived": len(result.survived),
             "errors": len(result.errors),
-            "mutation_score": round(result.mutation_score, 2),
+            "mutation_score": round(reporting_score(counts), 2),
             "wall_time_seconds": result.wall_time_seconds,
         },
         "files": files,
@@ -296,7 +303,7 @@ def _escape_json_for_html(json_str: str) -> str:
     return json_str.replace("</", "<\\/")
 
 
-def _build_html_viewer(json_data: str) -> str:
+def _build_html_viewer(json_data: str, *, ordering: str = "") -> str:
     """Build a full interactive HTML viewer with inline JSON data.
 
     Returns a self-contained HTML string with inline CSS, JS, and data.
@@ -798,6 +805,7 @@ html, body {{
     <span id="score-badge" class="score-badge"></span>
     <span id="survived-count"></span>
     <span id="error-count" class="mut-error"></span>
+    <span id="optimize-order-ordering">{escape(ordering)}</span>
     <span class="hdr-spacer"></span>
     <button class="hdr-btn" id="btn-prev" title="Previous survivor (p)">&lt; Prev</button>
     <button class="hdr-btn" id="btn-next" title="Next survivor (n)">Next &gt;</button>
@@ -971,10 +979,15 @@ window.LEELA_DATA = {json_data};
         badge.textContent = scoreVal.toFixed(1) + "%";
         badge.className = "score-badge " + scoreClass(scoreVal);
         var sc = document.getElementById("survived-count");
-        sc.textContent = summary.survived + " survived";
+        sc.textContent = summary.timeouts > 0
+            ? summary.killed + " killed, " + summary.survived + " survived, " + summary.timeouts + " timeouts"
+            : summary.survived + " survived";
         if (summary.survived === 0) sc.style.color = "#a6e3a1";
         var ec = document.getElementById("error-count");
         ec.textContent = summary.errors > 0 ? summary.errors + " errors (not scored)" : "";
+        if (summary.timeouts > 0) {{
+            ec.textContent += (ec.textContent ? "; " : "") + "timeouts excluded from displayed score";
+        }}
     }}
 
     /* --- Sidebar --- */
@@ -989,7 +1002,7 @@ window.LEELA_DATA = {json_data};
             html += '<div class="file-entry' + cls + '" data-file="' + esc(fname) + '">';
             html += '<span class="fname" title="' + esc(fname) + '">' + esc(fname) + "</span>";
             html += '<span class="file-badge ' + fileBadgeColor(st.score) + '">' + st.score.toFixed(0) + "%</span>";
-            html += '<span class="fstats">' + st.killed + "/" + (st.killed + st.survived) + (st.errors > 0 ? ' <span class="mut-error">!' + st.errors + "</span>" : "") + "</span>";
+            html += '<span class="fstats">' + st.killed + "/" + (st.killed + st.survived) + (st.timeouts > 0 ? " (" + st.timeouts + " timeouts)" : "") + (st.errors > 0 ? ' <span class="mut-error">!' + st.errors + "</span>" : "") + "</span>";
             html += "</div>";
         }});
         list.innerHTML = html;
@@ -1031,11 +1044,13 @@ window.LEELA_DATA = {json_data};
             var hasSurvived = false;
             var hasKilled = false;
             var eCount = 0;
+            var tCount = 0;
             var mutCount = 0;
             if (lineMutants[ln]) {{
                 lineMutants[ln].forEach(function(m) {{
                     if (m.status === "killed") hasKilled = true;
                     else if (m.status === "survived") hasSurvived = true;
+                    else if (m.status === "timeout") tCount++;
                     else eCount++;
                     mutCount++;
                 }});
@@ -1064,8 +1079,11 @@ window.LEELA_DATA = {json_data};
                         mutHtml += ' <span class="mut-killed">' + (kCount > 1 ? "\u2713" + kCount : "\u2713") + "</span>";
                     }}
                 }} else if (hasKilled) {{
-                    var kc = mutCount - eCount;
+                    var kc = mutCount - eCount - tCount;
                     mutHtml = '<span class="mut-killed">' + (kc > 1 ? "\u2713" + kc : "\u2713") + "</span>";
+                }}
+                if (tCount > 0) {{
+                    mutHtml += (mutHtml ? " " : "") + '<span class="mut-error">' + tCount + " timeout(s)</span>";
                 }}
                 if (eCount > 0) {{
                     mutHtml += (mutHtml ? " " : "") + '<span class="mut-error">' + (eCount > 1 ? "!" + eCount : "!") + "</span>";
@@ -1136,6 +1154,8 @@ window.LEELA_DATA = {json_data};
                 html += '<div class="mc-header">';
                 if (m.status === "killed") {{
                     html += '<span class="status-badge status-killed">Killed</span>';
+                }} else if (m.status === "timeout") {{
+                    html += '<span class="status-badge status-error">Timeout</span>';
                 }} else if (m.status === "error") {{
                     html += '<span class="status-badge status-error">Error</span>';
                 }} else {{
@@ -1399,13 +1419,13 @@ def _open_html_excluding_jsonl(path: str, flags: int, *, jsonl_fd: int) -> int:
 
 
 def generate_html_report(
-    result: RunResult, output_path: str, *, jsonl_fd: int | None = None
+    result: RunResult, output_path: str, *, jsonl_fd: int | None = None, ordering: str = ""
 ) -> None:
     """Generate a single self-contained HTML report, protecting a live JSONL fd."""
     data = _build_report_data(result)
     json_str = json.dumps(data)
     escaped = _escape_json_for_html(json_str)
-    html_content = _build_html_viewer(escaped)
+    html_content = _build_html_viewer(escaped, ordering=ordering)
     opener = (
         None if jsonl_fd is None else partial(_open_html_excluding_jsonl, jsonl_fd=jsonl_fd)
     )

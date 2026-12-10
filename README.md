@@ -1,405 +1,115 @@
 # pytest-leela
 
-**Type-aware mutation testing for Python.**
+**Find gaps in your tests with type-aware mutation testing for Python.**
 
 [![PyPI version](https://img.shields.io/pypi/v/pytest-leela)](https://pypi.org/project/pytest-leela/)
-[![Python versions](https://img.shields.io/pypi/pyversions/pytest-leela)](https://pypi.org/project/pytest-leela/)
-[![License](https://img.shields.io/pypi/l/pytest-leela)](https://github.com/markng/pytest-leela/blob/main/LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/markng/pytest-leela/python-package.yml)](https://github.com/markng/pytest-leela/actions)
 
----
-
-## What it does
-
-pytest-leela runs mutation testing inside your existing pytest session. It injects AST mutations
-via import hooks (no temp files), maps each mutation to only the tests that cover that line, and
-uses type annotations to skip mutations that can't possibly fail your tests.
-
-It's opinionated: we target latest Python, favour speed over configurability, and integrate
-with pytest without separate config files or runners. If that fits your workflow, great.
-MIT licensed — fork it if it doesn't.
-
----
+Leela makes small changes to your code (such as replacing `+` with `-`) and runs
+covering pytest tests to see whether they notice. A surviving mutation points to
+behavior your tests may not check. Type annotations prune unsuitable mutations;
+per-test coverage keeps each mutation's test selection focused.
 
 ## Install
 
-```
-pip install pytest-leela
-```
-
----
-
-## Quick Start
-
-**Run mutation testing on your whole test suite:**
+Requires **Python 3.12+** and **pytest 7.0+**. In your project's Python environment:
 
 ```bash
-pytest --leela
+python -m pip install pytest-leela
 ```
 
-After the normal pytest run, Leela reports its baseline check and prints a progress line
-before each mutant, with the active location and completed/runnable count. Pruned mutants
-are listed separately. Each completed mutant also gets a verdict and wall time covering
-the whole runner call, including any control and confirmation runs. Leela lists up to five
-slowest completed mutants at the end.
+## Quick start
 
-When no `--target` is given, pytest-leela auto-discovers source files:
+In an empty directory, save these two files.
 
-1. Looks for a `target/` or `src/` directory (in that order) and mutates all `.py` files inside it
-2. If neither exists, falls back to the project root (skipping `.venv`, `build`, `dist`, `__pycache__`, `node_modules`, `.git`, and similar non-source directories)
-
-Test files (`test_*.py`, `*_test.py`, `conftest.py`, `tests.py`) are always excluded from mutation.
-
-Exclude patterns from `[tool.pytest-leela]` (see [Configuration](#configuration)) are applied
-after target discovery, so you can auto-discover `src/` while still excluding specific paths.
-
-**Target specific modules (pass `--target` multiple times):**
-
-```bash
-pytest --leela --target myapp/models.py --target myapp/views.py
-```
-
-**Only mutate lines changed vs a branch:**
-
-```bash
-pytest --leela --diff main
-```
-
-**Limit CPU cores:**
-
-```bash
-pytest --leela --max-cores 4
-```
-
-**Cap memory usage:**
-
-```bash
-pytest --leela --max-memory 4096
-```
-
-**Combine flags:**
-
-```bash
-pytest --leela --diff main --max-cores 4 --max-memory 4096
-```
-
-**Generate an interactive HTML report:**
-
-```bash
-pytest --leela --leela-html report.html
-```
-
-The report shows both the inner attempt's elapsed time (`time_seconds`) and the full
-runner wall time (`wall_time_seconds`) for each mutant. The latter includes any
-control and confirmation runs and matches the JSON Lines measurement when both
-outputs are enabled. If a report is generated from an untimed programmatic run,
-its per-mutant wall time is `null` and the viewer shows only the inner elapsed time.
-
-**Stream completed mutant results to a local JSON Lines file:**
-
-```bash
-pytest --leela-jsonl mutant-events.jsonl
-```
-
-This enables mutation testing and creates a new file after the normal pytest run
-passes. Use a fresh path for each invocation, distinct from any HTML report path;
-an existing file is never overwritten. Each completed mutant produces one UTF-8 JSON object and newline, flushed before
-Leela moves on. No baseline, progress, or summary records are written; a mutation run
-with no completed mutants leaves an empty file.
-
-Schema version 1 has `schema_version` (the integer `1`), `mutant_id` (Leela's
-existing run-local integer ID), `file_path` (absolute), `module_name`, `lineno`
-(one-based), `col_offset` (zero-based UTF-8 byte offset), `original_op`,
-`replacement_op`, `verdict` (`killed`, `survived`, or `error`), and
-`wall_time_seconds` (the full runner call, including any control and confirmation).
-The file is not a success marker: check pytest's exit status. A sink error aborts
-mutation testing with a diagnostic and a nonzero exit; the file may be incomplete.
-
-**Benchmark optimization layers:**
-
-```bash
-pytest --leela-benchmark
-```
-
----
-
-## Local watch (experimental)
-
-From a Git checkout with Leela and the project's test dependencies installed,
-run `python -m pytest_leela.watch --source src` (Linux/macOS). Replace `src`
-with the source subdirectory relative to the Git root. The watcher does a
-full run of that target at startup, then waits for a quiet period after
-changes. Tracked source-only edits with a Git diff use Leela's existing
-diff mode (`--base HEAD` by default); a test/config change, new file, deletion,
-revert to the comparison ref, or ref change falls back to the full target.
-
-Watch state is JSON on stdout; pytest output goes to stderr. Each run has
-its own ID, revision and scope; `process-exited` carries the pytest exit
-code and points to the mutation JSONL if it exists. The file may be empty
-or partial and does not certify complete scoring. If an edit is detected
-during a run, the watcher stops that run, discards its results and waits
-for the next quiet period.
-The watcher locks the checkout, stores local results in its Git metadata
-directory under `leela-watch/`, and stops on Ctrl-C.
-
-This first slice polls non-ignored Python and common Python config files
-(`.py`, `.toml`, `.ini`, `.cfg`, plus tracked files with those suffixes). It
-does not promise to notice changes to other inputs or to edits that are
-made and undone between polls. It does not keep a mutation index, notify
-agents, automatically prune old results, or change normal pytest behavior.
-
-## Features
-
-- **Type-aware mutation pruning** — uses type annotations to skip mutations that can't possibly
-  trip your tests (e.g. won't swap `+` to `-` on a `str` operand)
-- **Per-test coverage mapping** — each mutant runs only the tests that exercise its lines,
-  not the whole suite
-- **In-process execution via import hooks** — mutations applied via `sys.meta_path`, zero
-  filesystem writes, fast loop
-- **Git diff mode** — `--diff <ref>` limits mutations to lines changed since that ref
-- **Framework-aware** — clears Django URL caches between mutants so view reloads work correctly
-- **Resource limits** — `--max-cores N` requests a CPU-affinity limit where supported;
-  it does not set a worker count. `--max-memory MB` guards memory.
-- **Concurrency reporting** — the terminal reports the observed peak for serial
-  mutant execution (one if any mutant ran, zero otherwise). Pytest worker
-  concurrency during mutation is not measured. The configured `--max-cores`
-  and outer pytest `-n` are reported separately.
-- **HTML report** — `--leela-html` generates an interactive single-file report with source viewer, survivor navigation, and test source overlay
-- **CI exit codes** — exits non-zero when mutants survive or error, so CI pipelines fail on incomplete kill rates
-- **Benchmark mode** — `--leela-benchmark` measures the speedup from each optimization layer
-
----
-
-## Configuration
-
-Configure pytest-leela in your `pyproject.toml` under `[tool.pytest-leela]`:
-
-```toml
-[tool.pytest-leela]
-exclude = [
-    "*/migrations/*",
-    "manage.py",
-    "*/conftest.py",
-]
-operators = [
-    "arithmetic",
-    "comparison",
-    "boolean",
-    "return",
-]
-fail_on_error = true
-```
-
-### `exclude`
-
-A list of glob patterns. Files whose path (relative to the project root) matches any pattern
-are excluded from mutation. Uses `fnmatch` matching — `*` matches within a single directory,
-`*/migrations/*` matches any `migrations` directory at any depth.
-
-Default: `[]` (nothing excluded).
-
-### `operators`
-
-A list of operator category names controlling which mutation types are applied.
-Use `"all"` as a shorthand to enable every category.
-
-Default: `["arithmetic", "comparison", "boolean", "unary", "return"]`
-
-| Category | What it mutates | Default |
-|---|---|---|
-| `arithmetic` | `+` `-` `*` `/` `//` `%` `**` | on |
-| `comparison` | `==` `!=` `<` `<=` `>` `>=` `is` `in` and negations | on |
-| `boolean` | `and` / `or`, and negation of bare `if` / `elif` / `assert` / `while` predicates and comprehension filters (`flag`, `obj.flag`, `check()`) | on |
-| `unary` | unary `-` `+` `not` | on |
-| `return` | return values (`True`/`False`, `None`, literals, expressions) | on |
-| `bitwise` | `&` `\|` `^` `<<` `>>` | off |
-| `assignment` | replace the right-hand side of a simple name assignment with `None` | off |
-| `augmented_assign` | `+=` `-=` `*=` etc. | off |
-| `ternary` | `x if cond else y` branch swaps | off |
-| `control_flow` | `break` / `continue` swaps | off |
-| `exception` | `except` handler broadening, body-to-raise | off |
-| `decorator` | remove one decorator from a function, async function, or class | off |
-
-Bare `assert` negation changes `assert check(), message` to
-`assert not check(), message`. It leaves the message in place and adds no
-whole-predicate mutant for `assert a and b`, `assert not a`, or `assert a == b`;
-those expressions retain their existing operator mutations. In `--diff` mode
-bare assertion negation is selected by the line containing the `assert` keyword.
-
-Bare `while` negation changes `while check():` to `while not check():`, leaving
-its body and any `else` intact. It still checks the predicate once per condition
-evaluation. A negated loop can fail to terminate; Leela's in-process timeout
-checks between tests and cannot interrupt a stuck test. In `--diff` mode this
-mutation is selected by the line containing the `while` keyword.
-
-Bare filter negation applies to list, set, and dict comprehensions and generator
-expressions. For example, `[x for x in items if ready(x) if x.active]` can become
-`[x for x in items if not ready(x) if x.active]`. Each mutant changes one filter
-and leaves the other filters and `for` clauses intact. Compound filters keep
-their existing operator mutations. In `--diff` mode, the filter expression's
-starting line must change, which can differ from the line containing `if`.
-
-Add `"decorator"` to your operator list (or use `"all"`) to enable decorator removal.
-For a stack like `@wrap` followed by `@suffix("!")`, Leela generates two separate
-mutants. Each removes one decorator expression, leaving the other in place. In
-`--diff` mode the decorator expression's starting line must be changed.
-
-Add `"assignment"` to your operator list (or use `"all"`) to enable assignment
-RHS replacement. It changes `name = expression`, `a = b = expression`, or
-`name: Type = expression` to assign `None` without evaluating `expression`.
-It creates one mutant per RHS, preserving all name targets and any annotation.
-It skips literal `None`, annotation-only declarations, any assignment with an
-unpacking, attribute, or subscript target (including mixed chains), augmented
-assignments, and assignment expressions. In `--diff` mode the RHS expression's
-starting line must be changed.
-
-### `fail_on_error`
-
-Whether errored mutants fail the session (non-zero exit). Default: `true`.
-
-See [Mutant statuses](#mutant-statuses). Set it to `false` only when you accept that some
-mutants go untested, for example while fixing a known collection problem.
-
----
-
-## Mutant statuses
-
-Each mutant ends in exactly one of three states:
-
-| Status | Meaning | Counts toward the score |
-|---|---|---|
-| **killed** | A call-phase test failure or mutant timeout, or a setup/teardown/collection/import failure confirmed by a passing clean control and recurrence of the same failure under the mutant | yes |
-| **survived** | Tests ran and all of them passed | yes |
-| **error** | No trustworthy verdict: an inconclusive setup/teardown/collection/import failure, pytest crash, deliberate skip/exit, abnormal exit without a test failure, or zero tests run (for example everything skipped). An inconclusive error may have zero **or positive** call-phase `tests_run` | no |
-
-The mutation score is `killed / (killed + survived)`. Errors are listed separately, with their
-reason, in the terminal report, the HTML report and the JSON output, and they fail the session
-unless `fail_on_error = false`. An error means leela could not tell whether your tests catch the
-mutant, so it is reported as neither a kill nor a survival.
-
-The initial clean baseline proves only that the selected tests passed before mutation.
-A setup, teardown, collection or import failure without a call-phase failure is initially
-inconclusive, even if earlier tests passed. Leela runs at most **one clean unmutated control**
-through the same selection and, only if that passes, **one additional mutant confirmation**.
-It counts a kill only when the actual phase, node, exception identity/message and meaningful
-visible chained cause recur. A failed control, different failure, surviving confirmation or
-insufficient exception evidence remains **error**, with the original and control/confirmation
-diagnostics. Ambient or flaky failures therefore do not automatically kill unrelated mutants.
-These are bounds on attempts, not a hard wall-clock execution limit or perfect proof against
-all nondeterminism.
-
-This check preserves genuine mutation-caused target imports and test-module collection
-failures, including module-level assertions such as `assert calc.RATIO == 5`; the killing
-nodes name the files that failed to collect. A conftest's own check failing **during
-collection** can also kill after this confirmation. Before the session starts, a failed
-conftest import is eligible when the mutated target itself raised during import; a conftest's
-own check without such a target import failure remains an error. A conftest that catches an
-error and calls `pytest.exit()` or `pytest.skip()` remains an error, not a confirmed kill.
-
-If a test caught the import error and the suite completed green, the mutant **survived**: no
-test noticed it. If the mutant made the tests skip themselves (a module-level `pytest.skip`, a
-`skipif` marker, or a conftest or test module that skips or calls `pytest.exit()` at import),
-the mutant is an **error**: no test ran.
-
-Known limits of these rules:
-
-- **A module that can only be imported once per process.** If a test module imports something
-  that refuses to load twice (for example it raises when a process-global registry is already
-  installed), every re-import fails to collect. Through `pytest --leela` the outer session has
-  already imported it, so the clean baseline fails and the run aborts. When `Engine.run` is called
-  directly with `use_coverage=False` and a test directory, the baseline may be the first import
-  and pass. Later re-import failures also fail the clean per-mutant control: those mutants
-  are inconclusive **errors**, commonly with `tests_run: 0`, excluded from the score. Leela
-  does not make non-idempotent registration safe to repeat in-process.
-- **A deliberate exit hides every kill not yet reported.** When a conftest or a test module
-  catches the target's import error and calls `pytest.exit()`, the inner run ends there and the
-  mutant is an **error**. Tests run only after collection, so no test failure is ever reported,
-  including a test that imports the target inside its body; nor is a sibling module's collection
-  failure that pytest would have reached after the exit. A module that already failed to
-  collect before the exit stops the run first (`-x`) can still kill after same-failure
-  confirmation.
-
-### Clean baseline before any mutant
-
-Before the first mutant, leela runs the selected tests once with no mutation applied, through
-the same in-process path every mutant uses. If anything fails or errors there, the run aborts
-with `leela: aborted: tests do not pass with no mutation applied (...)` and a non-zero exit,
-and no mutants are scored. Without this check, a test that fails for an unrelated reason (a
-fixture that cannot run in-process, a missing service) would score every mutant as killed.
-
-### pytest-django
-
-pytest-django blocks database access for the whole session and only restores it at
-unconfigure, after leela has run. Leela lifts that outer block for the duration of its run
-(through pytest-django's own `django_db_blocker.unblock()`), so database tests in the inner
-sessions can open connections as they do in a normal run.
-
-Django model and admin modules are never reloaded between mutants (unless one is itself a
-`--target`), and neither is any project module they reference. Re-executing them registers
-models and admin classes a second time, which Django rejects, and re-importing a module they
-reference would split class identity (a kept model subclassing the old copy of a reloaded
-mixin). The trade-off: if a model or admin module imports a function from your target at
-module level, calls through that reference run the unmutated code, which shows up as a
-survivor, never as a fake kill.
-
-### Installed packages are never reloaded
-
-Between mutants leela evicts the project's own modules so that mutated code is re-imported.
-Installed packages are left loaded, even when the virtualenv sits inside the project directory
-(uv's default `.venv`): anything under `sys.prefix`, `sys.base_prefix`, `site.getsitepackages()`,
-`site.getusersitepackages()`, or a `site-packages` / `dist-packages` directory. Re-importing them
-would break C extensions such as numpy, which CPython can load only once per process.
-
----
-
-## Pragma Skip
-
-Add `# leela: skip` to suppress mutations on individual lines:
+**`calculator.py`**
 
 ```python
-result = x + y  # leela: skip
+def add(a: int, b: int) -> int:
+    return a + b
 ```
 
-To skip an entire file, place the pragma on line 1:
+**`test_calculator.py`**
 
 ```python
-# leela: skip
-"""This module is excluded from mutation testing."""
+from calculator import add
 
-def legacy_code():
-    ...
+
+def test_add():
+    assert add(2, 3) == 5
 ```
 
-The pragma is detected via Python's `tokenize` module, so it only matches actual comments —
-not string literals or docstrings that happen to contain the text.
+Run the ordinary tests first, then mutate the source file:
 
----
+```bash
+python -m pytest -q
+python -m pytest --leela --target calculator.py
+```
 
-## HTML Report
+For an existing project, run from its root with the tests and dependencies
+installed. Use `--target` for an explicit source file or directory (repeat it for
+multiple targets). Without it, Leela discovers `target/`, then `src/`, then the
+project root; test files are excluded. See [target selection](docs/usage.md).
 
-`--leela-html report.html` generates a single self-contained HTML file with no external dependencies.
+## Read the results
 
-**What it shows:**
-- Overall mutation score badge
-- Per-file breakdown with kill/survive/error counts
-- Source code viewer with syntax highlighting
+After the ordinary tests pass, Leela checks a clean baseline, reports progress
+for each mutant, and prints a summary. It does not edit your source files.
 
-**Interactive features:**
-- Click any line to see mutant details (original → mutated code, status, relevant tests)
-- Survivor navigation overlay — keyboard shortcuts: `n` next survivor, `p` previous, `l` list all, `Esc` close
-- Test source overlay — click any test name to see its source code
+| Verdict | Meaning |
+|---|---|
+| **killed** | A test caught the mutation, or a non-call-phase failure was causally confirmed. |
+| **survived** | Tests passed. Inspect the behavior and add a meaningful assertion if it should matter. |
+| **timeout** | A runner deadline, not evidence of an assertion kill. |
+| **error** | An inconclusive failure; no trustworthy verdict was obtained. |
 
-Uses the Catppuccin Mocha dark theme.
+The displayed score is **killed / (killed + survived)**; timeouts and errors are
+excluded. A high score is not proof of correctness. Surviving mutants fail the
+session; errors do too by default. Check pytest's exit status, not just the score.
+If the clean baseline fails, Leela aborts without scoring mutants.
+[Full verdict details](docs/results.md) explain confirmation rules and the
+historical Python API's different timeout accounting.
 
----
+Add `--leela-html report.html` to the mutation command, then open the
+self-contained report in a browser to inspect survivors interactively.
 
-## Requirements
+## Next steps
 
-- Python >= 3.12
-- pytest >= 7.0
+- [Usage](docs/usage.md): targets, diff mode, resource limits, agent guidance and benchmarks.
+- [Configuration](docs/configuration.md): operators, exclusions, skip pragmas and error policy.
+- [Reports](docs/reports.md): HTML navigation, timings and JSONL schemas.
+- [CI and ordering](docs/ci.md): experimental ordering, safety caveats and cache recipes.
+- [Experimental sharding](docs/sharding.md): plans, workers, receipts and selection traces.
+- [Execution and API](docs/execution.md): baselines, Django, reloads and legacy semantics.
+- [Documentation index](docs/README.md) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/markng/pytest-leela/issues)
 
----
+Leela runs mutants serially in-process via import hooks. `--max-cores` limits CPU
+affinity where supported; it is not a mutant worker count. Read the execution
+and CI guides before integrating framework-heavy or order-sensitive suites.
 
 ## License
 
-MIT
+[MIT](LICENSE)
+
+### Concurrency reporting
+
+The terminal summary separates Leela mutation parallelism from observed pytest
+workers and from configuration (`--max-cores` and the outer pytest `-n`).
+Leela still dispatches mutation attempts serially. Official pytest protocol hooks
+observe in-process mutation workers; official xdist node-ready/node-down hooks
+observe the peak number of live, ready xdist workers (not simultaneous test
+bodies). Requested `-n` values are never evidence of workers starting.
+
+Baseline sessions are excluded. No observed work reports **0**; an observed
+in-process protocol reports **1**. Neither proves the absence of nested workers:
+nested sessions that do not load the probe cannot be observed, so their
+concurrency is explicitly **unknown**, even when a supported worker was seen.
+Third-party dispatch hooks also make the overall observation **unknown**.
+This does not measure CPU usage or concurrency inside a test (threads,
+subprocesses, async tasks). Reporting uses hooks only, never replaces
+`pytest.main()`, and does not change execution, defaults, or JSONL events.
+
+## Experimental local watcher (explicit opt-in)
+
+`pytest --leela-watch --target src` explicitly starts local polling mutation
+runs. The module entry `python -m pytest_leela.watch --source src` remains available; see [local watch](docs/watch.md) for scope, safety and limitations.
+It is not enabled by pytest, agent/tool events, or installation.

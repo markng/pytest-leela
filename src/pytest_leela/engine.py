@@ -26,6 +26,7 @@ from pytest_leela.models import (
     MutationProgress,
     RunResult,
 )
+from pytest_leela.order_hints import OrderHints, mutation_fingerprint
 from pytest_leela.operators import build_allowed_keys, count_pruned, mutations_for
 from pytest_leela.resources import ResourceLimits, apply_limits, is_memory_ok
 from pytest_leela.runner import (
@@ -35,6 +36,7 @@ from pytest_leela.runner import (
     run_baseline,
     run_tests_for_mutant,
 )
+from pytest_leela.shard import PlanWritten, Shard, ShardError
 from pytest_leela.type_extractor import enrich_mutation_points
 
 
@@ -61,13 +63,15 @@ def _module_name_from_path(file_path: str) -> str:
         candidates.sort(reverse=True)
         base = candidates[0][1]
         rel = os.path.relpath(abs_path, base)
-        if rel.endswith(".py"):
-            rel = rel[:-3]
-        return rel.replace(os.sep, ".")
-    # Fallback: CWD-relative
-    rel = os.path.relpath(abs_path)
+    else:
+        # Fallback: CWD-relative
+        rel = os.path.relpath(abs_path)
     if rel.endswith(".py"):
         rel = rel[:-3]
+    # Strip the initializer only when a package component precedes it.
+    # A standalone __init__.py is imported as the ordinary module __init__.
+    if os.path.basename(rel) == "__init__" and os.path.dirname(rel):
+        rel = os.path.dirname(rel)
     return rel.replace(os.sep, ".")
 
 
@@ -80,7 +84,7 @@ def _clean_process_state() -> None:
     temporary modules from test fixtures.  Both must be cleaned up before
     inner ``pytest.main()`` calls can work correctly.
     """
-    from pytest_leela.import_hook import MutatingFinder
+    from pytest_leela.import_hook import MutatingFinder, _evict_module
 
     # 1. Remove stale MutatingFinders from sys.meta_path
     sys.meta_path[:] = [f for f in sys.meta_path if not isinstance(f, MutatingFinder)]
@@ -91,7 +95,7 @@ def _clean_process_state() -> None:
     #    fixture: its installed packages and leela's own modules stay.
     tmp_scope = ProjectModuleScope(tempfile.gettempdir())
     for name in tmp_scope.module_names():
-        sys.modules.pop(name, None)
+        _evict_module(name)
 
 
 class BaselineFailure(Exception):
@@ -127,6 +131,10 @@ class Engine:
         pre_coverage_map: CoverageMap | None = None,
         on_progress: Callable[[MutationProgress], None] | None = None,
         on_mutant_timing: Callable[[MutantTiming], None] | None = None,
+        *,
+        optimize_order: bool = False,
+        order_hints: OrderHints | None = None,
+        shard: Shard | None = None,
     ) -> RunResult:
         """Run mutants serially, optionally reporting complete runner-call timings."""
         start = time.monotonic()
@@ -222,6 +230,18 @@ class Engine:
                 on_progress(MutationProgress("baseline", 0, runnable, total_pruned))
             self._check_baseline(mutant_test_ids, test_dir, known_user_modules, scope)
 
+        # Partition only after the complete selector baseline has passed.
+        if shard is not None:
+            test_times = shard.resolve(
+                target_files, module_to_file, all_mutants, test_node_ids, mutant_test_ids, test_times
+            )
+            if shard.write:
+                raise PlanWritten
+            all_mutants = all_mutants[shard.index::shard.count]
+            mutant_test_ids = mutant_test_ids[shard.index::shard.count]
+            runnable = total_mutants = len(all_mutants)
+            total_pruned = 0
+
         # 10. Run each mutant
         results: list[MutantResult] = []
         for mutant, test_ids in zip(all_mutants, mutant_test_ids):
@@ -237,7 +257,18 @@ class Engine:
                 on_progress(
                     MutationProgress("mutation", len(results), runnable, total_pruned, mutant)
                 )
-            # Time the whole synchronous call, including any control and confirmation.
+            ordering_enabled = (
+                optimize_order
+                and coverage_map is not None
+                and bool(coverage_map.tests_for(mutant.point.file_path, mutant.point.lineno))
+            )
+            hints = order_hints if ordering_enabled else None
+            key = (
+                mutation_fingerprint(mutant, target_sources[mutant.point.module_name], hints.root)
+                if hints is not None else None
+            )
+            preferred_test = hints.get(key, test_ids) if hints is not None else None
+            # Time the whole runner call, excluding hint I/O and fingerprinting.
             mutant_start = time.monotonic() if on_mutant_timing is not None else 0.0
             result = run_tests_for_mutant(
                 mutant,
@@ -248,15 +279,28 @@ class Engine:
                 known_user_modules=known_user_modules,
                 test_times=test_times,
                 scope=scope,
+                optimize_order=ordering_enabled,
+                preferred_test=preferred_test,
             )
             if on_mutant_timing is not None:
                 elapsed = time.monotonic() - mutant_start
                 result.wall_time_seconds = elapsed
-                on_mutant_timing(MutantTiming(mutant, result.status, elapsed))
+                on_mutant_timing(MutantTiming(
+                    mutant, result.status, elapsed, error=result.error,
+                    timed_out=result.killed and result.killing_test == "<timeout>",
+                ))
+            if hints is not None:
+                hints.record(key, result.verified_killing_test if result.killed else None)
             results.append(result)
         else:
             if on_progress is not None:
                 on_progress(MutationProgress("done", len(results), runnable, total_pruned))
+
+        if optimize_order and order_hints is not None:
+            order_hints.save()
+
+        if shard is not None and len(results) != runnable:
+            raise ShardError("shard did not complete all assigned occurrences")
 
         wall_time = time.monotonic() - start
 

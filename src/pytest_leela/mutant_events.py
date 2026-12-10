@@ -38,11 +38,14 @@ def open_mutant_events(path: str | None) -> Generator[TextIO | None]:
             ) from exc
 
 
-def write_mutant_event(stream: TextIO, timing: MutantTiming) -> None:
+def write_mutant_event(
+    stream: TextIO, timing: MutantTiming,
+) -> None:
+    """Flush one schema-v2 event, always distinguishing deadlines."""
     mutant = timing.mutant
     point = mutant.point
     record = {
-        "schema_version": 1,
+        "schema_version": 2,
         "mutant_id": mutant.mutant_id,
         "file_path": point.file_path,
         "module_name": point.module_name,
@@ -50,7 +53,7 @@ def write_mutant_event(stream: TextIO, timing: MutantTiming) -> None:
         "col_offset": point.col_offset,
         "original_op": point.original_op,
         "replacement_op": mutant.replacement_op,
-        "verdict": timing.status,
+        "verdict": "timeout" if timing.timed_out else timing.status,
         "wall_time_seconds": timing.wall_time_seconds,
     }
     try:

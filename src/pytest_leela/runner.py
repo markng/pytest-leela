@@ -5,16 +5,20 @@ from __future__ import annotations
 import contextlib
 import io
 import importlib.util
+import math
 import ntpath  # noqa: F401 — keep in sys.modules (see engine.py comment)
 import os
 import posixpath  # noqa: F401 — same as ntpath
+import signal
 import site
 import sys
 import threading
 import time
 import types
+from collections import Counter
 from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
+from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -37,14 +41,17 @@ _STDLIB_PATH_MODULES = {
 
 import pytest
 
+from pytest_leela.concurrency import observe_inner_pytest
 from pytest_leela.import_hook import (
     _exception_evidence,
+    _evict_module,
     MutatingFinder,
     clear_target_modules,
     install_hook,
     remove_hook,
 )
 from pytest_leela.models import Mutant, MutantResult
+from pytest_leela.celery_state import refresh_celery_tasks
 
 # Pre-cache Django's clear_url_caches at import time.  Doing the import
 # inside _clear_framework_caches() is fragile: during self-mutation the
@@ -130,37 +137,102 @@ class ProjectModuleScope:
         module they reference: re-executing them re-registers into
         process-global registries, which Django rejects, and re-importing a
         module they reference would split class identity (a kept model
-        subclassing the old copy of a re-imported mixin).
+        subclassing the old copy of a re-imported mixin). Their package
+        ancestors stay loaded too, preserving parent/child module identity.
         """
+        # The interpreter's entry-point module cannot be re-imported by
+        # name. Cold debugger startup (pdb -> rlcompleter -> __main__)
+        # needs the original sentinel even when its script lives in cwd.
+        # Do not traverse its references: ordinary project dependencies
+        # must still be evicted to pick up mutations.
         project = {
             name
             for name, mod in list(sys.modules.items())
-            if mod is not None
+            if name != "__main__"
+            and mod is not None
             and (f := getattr(mod, "__file__", None)) is not None
             and self.contains(f)
             and not name.startswith(_KEEP_PREFIXES)
         }
         pinned = _referenced_closure(_django_registry_module_names(), project)
+        # A cached child is not reattached when its evicted parent is imported
+        # again. Keep ancestors of the entire closure, but do not traverse their
+        # namespaces: package attributes also reference ordinary mutable siblings.
+        for name in tuple(pinned):
+            components = name.split(".")
+            for length in range(1, len(components)):
+                pinned.add(".".join(components[:length]))
         return frozenset(project - pinned)
+
+
+def _package_reference_names(module: types.ModuleType) -> set[str] | None:
+    """Static evidence of intentional package bindings, without executing it.
+
+    Import machinery attaches children to packages even when their initializer
+    never referenced them. Those cache links are not registry dependencies.
+    Keep names used by initializer code (including nested code), and fall back
+    to retaining all references when source is unavailable.
+    """
+    namespace = vars(module)
+    if "__path__" not in namespace:
+        return None
+    filename = namespace.get("__file__")
+    if not isinstance(filename, str):
+        return None
+    try:
+        code = compile(Path(filename).read_bytes(), filename, "exec", dont_inherit=True)
+    except (OSError, SyntaxError, ValueError):
+        return None
+    names: set[str] = set()
+    pending = [code]
+    while pending:
+        code = pending.pop()
+        names.update(code.co_names)
+        # Literal dynamic imports are intentional
+        # references too (e.g. import_module(".helpers", __name__)).
+        for constant in code.co_consts:
+            if isinstance(constant, str):
+                names.add(constant)
+                names.add(constant.rsplit(".", 1)[-1])
+            elif isinstance(constant, types.CodeType):
+                pending.append(constant)
+    return names
 
 
 def _referenced_closure(roots: frozenset[str], candidates: set[str]) -> set[str]:
     """*roots* plus every candidate module they reference, transitively.
 
     A module references another when its namespace holds that module or an
-    object (class, function) whose ``__module__`` names it.
+    object (class, function) whose ``__module__`` names it. Automatically
+    attached package children are cache links, not dependencies, unless the
+    initializer's code references their binding or full module name.
     """
     pinned = set(roots)
     frontier = list(roots)
+    expanded: set[str] = set()
     while frontier:
-        for value in list(vars(sys.modules[frontier.pop()]).values()):
+        module_name = frontier.pop()
+        if module_name in expanded:
+            continue
+        expanded.add(module_name)
+        module = sys.modules[module_name]
+        reference_names = _package_reference_names(module)
+        for binding, value in list(vars(module).items()):
+            if (
+                isinstance(value, types.ModuleType)
+                and value.__name__ == f"{module_name}.{binding}"
+                and reference_names is not None
+                and binding not in reference_names
+                and value.__name__ not in reference_names
+            ):
+                continue
             dep = (
                 value.__name__
                 if isinstance(value, types.ModuleType)
                 else getattr(value, "__module__", None)
             )
             # Any object may carry a ``__module__`` attribute of any type.
-            if isinstance(dep, str) and dep in candidates and dep not in pinned:
+            if isinstance(dep, str) and dep in candidates:
                 pinned.add(dep)
                 frontier.append(dep)
     return pinned
@@ -216,7 +288,7 @@ def _clear_user_modules_fast(known_user_modules: frozenset[str]) -> None:
     the total number of modules in sys.modules.
     """
     for name in known_user_modules:
-        sys.modules.pop(name, None)
+        _evict_module(name)
 
 
 def _clear_framework_caches() -> None:
@@ -239,7 +311,47 @@ def _clear_user_modules(scope: ProjectModuleScope | None = None) -> None:
     via the import hook.
     """
     for name in (scope or ProjectModuleScope()).module_names():
-        sys.modules.pop(name, None)
+        _evict_module(name)
+
+
+@contextlib.contextmanager
+def _interrupt_blocked_run(
+    seconds: float | None, event: threading.Event,
+) -> Generator[None, None, None]:
+    """Back up the cooperative timer with a main-thread interrupt.
+
+    Give pytest one second to stop at the next protocol boundary before
+    interrupting a blocked test (notably Condition.wait). Keep this in-process:
+    controls and confirmations depend on the same plugin and interpreter state.
+    Never steal an alarm owned by the caller. Without POSIX interval timers,
+    outside the main thread, or with a caller-owned alarm, leave the existing
+    cooperative timer/plugin in charge. Those fallback contexts cannot interrupt
+    a blocked test and do not provide a hard execution cap.
+    """
+    if seconds is None:
+        yield
+        return
+    if (
+        not hasattr(signal, "setitimer")
+        or threading.current_thread() is not threading.main_thread()
+    ):
+        yield
+        return
+    if signal.getitimer(signal.ITIMER_REAL) != (0.0, 0.0):
+        yield
+        return
+
+    def interrupt(signum: int, frame: Any) -> None:
+        event.set()
+        raise SystemExit("leela: mutant timeout")
+
+    previous = signal.signal(signal.SIGALRM, interrupt)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, seconds + 1.0)
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0.0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 class _TimeoutPlugin:
@@ -273,7 +385,8 @@ def _failure_evidence(phase: str, nodeid: str, exc: BaseException) -> _FailureEv
 class _ResultCollector:
     """Minimal pytest plugin to collect test results."""
 
-    def __init__(self) -> None:
+    def __init__(self, timed_out: threading.Event | None = None) -> None:
+        self.timed_out = timed_out
         self.passed: list[str] = []
         self.failed: list[str] = []
         self.errors: list[str] = []
@@ -321,6 +434,8 @@ class _ResultCollector:
     def pytest_exception_interact(self, node: Any, call: Any, report: Any) -> None:
         # A conftest first loaded during collection fails as a collection
         # error; pytest passes the exception here before the collect report.
+        if self.timed_out is not None and self.timed_out.is_set():
+            return
         exc = call.excinfo.value
         if isinstance(exc, ConftestImportFailure):
             nodeid = report.nodeid
@@ -349,6 +464,12 @@ class _ResultCollector:
     def pytest_runtest_logreport(self, report: Any) -> None:
         if report.when == "call":
             self.total += 1
+        # Pytest can turn the hard-deadline SystemExit into a failed report.
+        # Only reports observed before the typed deadline event are evidence
+        # of a test failure; the interrupt itself must remain a timeout kill.
+        if report.failed and self.timed_out is not None and self.timed_out.is_set():
+            return
+        if report.when == "call":
             if report.passed:
                 self.passed.append(report.nodeid)
             elif report.failed:
@@ -458,6 +579,79 @@ class _PreferMutationFinder:
         sys.meta_path.insert(0, self.finder)
 
 
+class _OptimizeOrder:
+    def __init__(self, test_times: dict[str, float], preferred_test: str | None = None) -> None:
+        self.test_times = test_times
+        self.preferred_test = preferred_test
+
+    @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+    def pytest_collection_modifyitems(
+        self, items: list[pytest.Item]
+    ) -> Generator[None, None, None]:
+        # Sort only what pytest actually selected, after other collection hooks.
+        yield
+
+        def duration(item: pytest.Item) -> float:
+            elapsed = self.test_times.get(item.nodeid, math.inf)
+            return elapsed if math.isfinite(elapsed) and elapsed >= 0 else math.inf
+
+        # Keep pytest's parent transitions and parametrized fixture order.
+        # A callspec may include a high-scope fixture parameter, not just test args.
+        def group(item: pytest.Item) -> int:
+            return id(item) if getattr(item, "callspec", None) is not None else id(item.parent)
+
+        within_files = [
+            item
+            for _, batch in groupby(items, key=group)
+            for item in sorted(batch, key=duration)
+        ]
+        items[:] = _fastest_file_blocks(within_files, duration)
+        # Promote one selected item, leaving the timing order of the rest intact.
+        # Unlike cold timing ordering, a warm hint can cross fixture boundaries.
+        for index, item in enumerate(items):
+            if item.nodeid == self.preferred_test:
+                items.insert(0, items.pop(index))
+                break
+
+
+def _module_for_item(item: pytest.Item) -> pytest.Module | None:
+    parent = item.parent
+    while parent is not None:
+        if isinstance(parent, pytest.Module):
+            return parent
+        parent = getattr(parent, "parent", None)
+    return None
+
+
+def _fastest_file_blocks(
+    items: list[pytest.Item], duration: Callable[[pytest.Item], float]
+) -> list[pytest.Item]:
+    blocks = [(module, list(batch)) for module, batch in groupby(items, key=_module_for_item)]
+    # Repeated files were not originally contiguous. Don't collapse or cross
+    # those transitions, even if a plugin collected the same path twice.
+    occurrences = Counter(module.path for module, _ in blocks if module is not None)
+
+    def region(block: tuple[pytest.Module | None, list[pytest.Item]]) -> object:
+        module, batch = block
+        if (
+            module is None
+            or occurrences[module.path] != 1
+            or any(getattr(item, "callspec", None) is not None for item in batch)
+        ):
+            return id(batch)
+        # Move complete sibling file blocks, never across directory/package
+        # transitions or across a file participating in fixture parametrization.
+        return module.parent
+
+    return [
+        item
+        for _, neighboring in groupby(blocks, key=region)
+        for _, batch in sorted(neighboring, key=lambda block: sum(map(duration, block[1])))
+        for item in batch
+    ]
+
+
+
 class InnerSession:
     """One in-process pytest run against the current import state.
 
@@ -476,16 +670,21 @@ class InnerSession:
         known_user_modules: frozenset[str] | None = None,
         test_times: dict[str, float] | None = None,
         exitfirst: bool = True,
+        optimize_order: bool = False,
+        preferred_test: str | None = None,
     ) -> None:
+        self.optimize_order = optimize_order
+        self.preferred_test = preferred_test
         self.finder = finder
         self.test_ids = test_ids
         self.test_dir = test_dir
         self.scope = scope
         self.known_user_modules = known_user_modules
         self.test_times = test_times
+        self.ordering_times = test_times
         self.exitfirst = exitfirst
-        self.collector = _ResultCollector()
         self.timed_out = threading.Event()
+        self.collector = _ResultCollector(self.timed_out)
         self.exit_code: int = pytest.ExitCode.OK
         self.crash: str | None = None
         self.elapsed = 0.0
@@ -534,6 +733,16 @@ class InnerSession:
     def run(self) -> InnerSession:
         """Evict, run pytest in-process, restore interpreter state."""
         start = time.monotonic()
+        modules = self.known_user_modules
+        if modules is None:
+            modules = self.scope.module_names()
+        modules = modules | frozenset(self._target_module_names())
+        with refresh_celery_tasks(modules, self.scope.contains):
+            self._run_evicted()
+        self.elapsed = time.monotonic() - start
+        return self
+
+    def _run_evicted(self) -> None:
         self._evict()
         try:
             self._run_pytest()
@@ -554,8 +763,6 @@ class InnerSession:
             # assertion rewriter → PurePath → import ntpath → recursion.
             for mod_name, mod_obj in _STDLIB_PATH_MODULES.items():
                 sys.modules.setdefault(mod_name, mod_obj)
-        self.elapsed = time.monotonic() - start
-        return self
 
     def _run_pytest(self) -> None:
         # Snapshot sys.meta_path and sys.modules right BEFORE the inner
@@ -574,6 +781,7 @@ class InnerSession:
         # Set up per-mutant timeout to prevent infinite loops from
         # control-flow mutations (e.g. break→continue).
         timer: threading.Timer | None = None
+        timeout_seconds: float | None = None
         if self.test_times is not None and self.test_ids:
             total_expected = sum(self.test_times.get(t, 1.0) for t in self.test_ids)
             timeout_seconds = max(2 * total_expected + 1.0, 5.0)
@@ -586,12 +794,16 @@ class InnerSession:
             plugins.append(_TimeoutPlugin(self.timed_out))
         if self.finder is not None:
             plugins.append(_PreferMutationFinder(self.finder))
+        if self.optimize_order and self.test_ids and (self.ordering_times or self.preferred_test):
+            plugins.append(_OptimizeOrder(self.ordering_times or {}, self.preferred_test))
 
         # Run pytest in-process (suppress noisy output)
         try:
             with (
                 contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(io.StringIO()),
+                _interrupt_blocked_run(timeout_seconds, self.timed_out),
+                observe_inner_pytest(self.finder is not None, plugins),
             ):
                 self.exit_code = pytest.main(self._args(), plugins=plugins)
         except KeyboardInterrupt:
@@ -623,7 +835,7 @@ class InnerSession:
                         getattr(mod, "__file__", None) if mod is not None else None
                     )
                     if mod_file is not None and self.scope.contains(mod_file):
-                        sys.modules.pop(key, None)
+                        _evict_module(key)
 
     def failures(self) -> list[str]:
         """Tests that failed in the call phase, then setup/teardown errors."""
@@ -687,6 +899,25 @@ class InnerSession:
         """Classify this run as a kill, a survival or an error for *mutant*."""
         collector = self.collector
         test_ids_run = collector.passed + collector.failed + collector.errors
+        # A deadline must not erase a call failure already observed. A run
+        # interrupted later is not eligible to seed an ordering hint.
+        if collector.failed and (
+            self.timed_out.is_set()
+            or (self.crash is None and collector.deliberate_exit is None)
+        ):
+            return MutantResult(
+                mutant=mutant,
+                killed=True,
+                tests_run=collector.total,
+                killing_test=collector.failed[0],
+                verified_killing_test=(
+                    collector.failed[0]
+                    if not self.timed_out.is_set() and self.error() is None else None
+                ),
+                time_seconds=self.elapsed,
+                test_ids_run=test_ids_run,
+                killing_tests=collector.failed[:],
+            )
         if self.timed_out.is_set():
             # An infinite loop introduced by the mutant, whether pytest
             # caught the timeout's SystemExit or let it escape: a real kill.
@@ -720,16 +951,6 @@ class InnerSession:
                 test_ids_run=test_ids_run,
                 killing_tests=[],
                 error=collector.deliberate_exit,
-            )
-        if collector.failed:
-            return MutantResult(
-                mutant=mutant,
-                killed=True,
-                tests_run=collector.total,
-                killing_test=collector.failed[0],
-                time_seconds=self.elapsed,
-                test_ids_run=test_ids_run,
-                killing_tests=collector.failed[:],
             )
         inconclusive = self.inconclusive_failures()
         if inconclusive:
@@ -802,8 +1023,12 @@ def run_control(
     test_dir: str | None,
     known_user_modules: frozenset[str],
     scope: ProjectModuleScope,
+    *,
+    optimize_order: bool = False,
+    preferred_test: str | None = None,
+    ordering_times: dict[str, float] | None = None,
 ) -> InnerSession:
-    """Run the same test selection with no mutation applied.
+    """Run the same test selection and ordering with no mutation applied.
 
     This is the in-process equivalent of the mutant's path used to prove
     that a setup/teardown/collection/import failure is caused by the mutant
@@ -816,7 +1041,11 @@ def run_control(
         scope,
         known_user_modules=known_user_modules,
         exitfirst=False,
+        optimize_order=optimize_order,
+        preferred_test=preferred_test,
     )
+    # Match mutant ordering without enabling the mutant timer on the control.
+    session.ordering_times = ordering_times
     return session.run()
 
 
@@ -829,6 +1058,9 @@ def run_tests_for_mutant(
     known_user_modules: frozenset[str] | None = None,
     test_times: dict[str, float] | None = None,
     scope: ProjectModuleScope | None = None,
+    *,
+    optimize_order: bool = False,
+    preferred_test: str | None = None,
 ) -> MutantResult:
     """Run tests against a single mutant, return the result.
 
@@ -848,17 +1080,24 @@ def run_tests_for_mutant(
         scope,
         known_user_modules=known_user_modules,
         test_times=test_times,
+        optimize_order=optimize_order,
+        preferred_test=preferred_test,
     )
     result = session.run().result_for(mutant)
 
+    # Call failures do not need a separate clean run. Optimize-order callers
+    # are responsible for ensuring their tests are independent of order.
     if result.status != "error" or not (result.error or "").startswith(
         "inconclusive:"
     ):
         return result
 
-    inconclusive = session.inconclusive_failures()
     control_known = known_user_modules or precompute_user_modules(scope)
-    control = run_control(test_ids, test_dir, control_known, scope)
+    control = run_control(
+        test_ids, test_dir, control_known, scope,
+        optimize_order=optimize_order,
+        preferred_test=preferred_test, ordering_times=test_times,
+    )
     if control.error() is not None or control.failures():
         reason = control.error()
         if reason is None:
@@ -880,6 +1119,7 @@ def run_tests_for_mutant(
             ),
         )
 
+    inconclusive = session.inconclusive_failures()
     finder2 = install_hook(target_sources, mutant, module_to_file)
     session2 = InnerSession(
         finder2,
@@ -888,6 +1128,8 @@ def run_tests_for_mutant(
         scope,
         known_user_modules=control_known,
         test_times=test_times,
+        optimize_order=optimize_order,
+        preferred_test=preferred_test,
     )
     confirmation = session2.run().result_for(mutant)
     if (

@@ -1,5 +1,173 @@
 # Changelog
 
+## 0.26.0 — Unreleased
+
+### Added
+
+- Add the opt-in `dict_value` mutation category: replace one direct nonempty
+  string value in a dictionary literal with `""`, using its exact AST span.
+  Keys, expansions, computed values and dictionary comprehensions are excluded.
+  Default operators are unchanged. Explicit `all` includes `dict_value`, so
+  all-operator runs can have a larger score denominator and a different score.
+  This ships the previously proposed operator from #107; the historical review
+  proposal's review-only/no-release wording no longer describes release status.
+
+### Fixed
+
+- Automatically refresh Celery tasks owned by modules being reloaded during each
+  in-process baseline or mutation run, including retained project registrations.
+  Temporarily detach matching tasks and shared-task finalizers, then restore
+  prior task/callback identities and current/default app pointers on cleanup.
+  Preserve unrelated registrations without importing Celery, finalizing apps or
+  clearing whole registries. Verified with optional Celery 5.6.3; this is scoped
+  serial in-process handling, not worker/concurrent-registration support or
+  general application-state rollback. (#108)
+
+### Documentation
+
+- Document the offline Leela conformance suite, its local command and evidence
+  boundaries; external PyMutBench behavior remains unmeasured. (#106)
+
+This release is based on combined public main
+`6f66730a4278eeea25f23cdb1b9fa936d1ab0272` (#107 and #108 included).
+#109 and #110 are not included.
+
+## 0.25.3 — 2026-12-09
+
+### Fixed
+
+- Identify generated nested arithmetic mutation sites by their full AST span,
+  so expressions such as `a + b + c` mutate only one operator at a time.
+  Type enrichment and ordering hints distinguish the same sites. Preserve legacy
+  ordering hints for unchanged no-span sites without reusing potentially
+  conflated arithmetic hints. (#104)
+- Keep timeouts distinct from assertion kills in shard receipt totals, preserving
+  receipt correctness and legacy join compatibility. (#92, #100)
+
+### Changed
+
+- Rewrite the README with a working quick start and focused documentation guides;
+  use a concise package description on PyPI. (#93)
+
+## 0.25.2 — 2026-12-08
+
+### Fixed
+
+- Preserve the interpreter's original `__main__` module during project-module
+  isolation so cold debugger startup can import it through `rlcompleter`.
+  Ordinary project dependencies referenced by the entry point remain eligible
+  for eviction in both full-scan and precomputed isolation. (#90)
+
+## 0.25.1 — Unreleased
+
+### Fixed
+
+- Prevent false mutation survivors when Django registry retention keeps package
+  parents alive: automatically attached test and application children are no
+  longer treated as intentional initializer dependencies. Preserve real
+  initializer references, transitive registry dependencies and model identity,
+  with conservative retention when initializer source is unavailable. (#88)
+- Resolve filesystem aliases when protecting interpreter-owned module bindings
+  (including Homebrew/macOS paths), and correctly handle project checkouts
+  beneath directories named `site-packages` or `dist-packages`. (#77)
+
+## 0.25.0 — Unreleased
+
+### Changed
+
+- **JSONL writers now always emit schema v2**, for both serial and sharded
+  runs. Consumers must support v2 before upgrading: `timeout` is a distinct
+  verdict, and there is no v1-write fallback or `--leela-jsonl-format` switch.
+  The shard reader still accepts legacy v1 and mixed v1/v2 files with valid
+  receipts; v1 cannot express `timeout`. Receipt provenance and completion
+  verification are unchanged. (#81)
+- Terminal, JSON and HTML summaries distinguish timeouts from assertion kills;
+  the displayed score is kills / (kills + survivors), excluding timeouts and
+  errors. A prior call-phase failure remains a kill; a deadline-generated
+  failure report is not assertion evidence. Historical Python API status,
+  mutation-score and receipt/gating semantics still count timeouts as kills;
+  this reporting change does not change admission or exit policy. (#81)
+
+### Fixed
+
+- Back up cooperative mutant deadlines with a main-thread POSIX interval-timer
+  interrupt for blocked tests, preserving caller-owned alarms and restoring the
+  previous signal handler. Unsupported platforms, non-main threads and existing
+  alarms retain the cooperative fallback; this is not universal hard process
+  isolation. (#80)
+- Apply package `__init__.py` mutations to the canonical package identity,
+  preserving relative imports, parent/child bindings and standalone initializer
+  mutation identity. Regression coverage compares real serial and sharded
+  initializer execution and retains both package and standalone cases.
+  (#82, #83, #84)
+
+### Added
+
+- Bounded selection traces via `--leela-selection-trace` and
+  `--leela-selection-mutant` with a sealed shard plan. Run ordinary tests and the
+  clean baseline, validate the plan and write selected test IDs and provenance,
+  then stop before mutant dispatch. The `executed: false` sidecar is diagnostic,
+  not a verdict, completion receipt or evidence of historical run parity. (#78)
+
+## 0.24.2 — 2026-12-06
+
+- Fix stale child-module references on retained application packages when Leela
+  clears modules for re-import. Detach only the exact evicted child binding,
+  preserving runtime and third-party package bindings. This prevents baseline
+  failures caused by imports reusing stale children. (#75)
+
+## 0.24.1 — 2026-12-04
+
+- Preserve Django registry parent packages while clearing project modules, so
+  re-imported children keep the same parent/child module identity.
+- Stop repeated traversal of referenced-module cycles while retaining transitive
+  dependencies needed by the Django mutation baseline.
+
+## 0.24.0 — 2026-12-04
+
+- Replace the experimental ordering flag with `--leela-optimize-order` (no alias).
+  Try the last fresh call-phase killing test for the same stable mutation first,
+  if still selected, then retain timing ordering. Persist bounded advisory hints
+  in the checkout's pytest cache; never cache verdicts or skip execution.
+  The terminal and HTML reports say whether optimization was enabled. Existing
+  v1 hints are not reused; seed v2 before measuring a warm run.
+
+- Optimize-order tries cheaper covering files first within fixture-safe sibling
+  groups, then cheaper tests within their existing collector groups.
+
+- `--leela-optimize-order` no longer runs an additional clean check for call-phase
+  kills after reordering. Callers must ensure their selected tests are
+  order-independent: order-dependent failures can inflate the mutation score.
+  The default order and controls for inconclusive failures are unchanged.
+
+## 0.23.1 — 2026-11-27
+
+- Label the serial in-process pytest dispatch model without implying that
+  pytest worker concurrency was measured.
+
+## 0.23.0 — 2026-11-27
+
+- Add experimental opt-in mutation shards with a shared plan, complete shard
+  receipts, and result verification. Serial execution remains the default.
+
+## 0.22.1 — 2026-11-27
+
+- Show the effective fast-first ordering label in saved HTML reports, matching
+  the terminal summary. JSONL v1 and mutation behavior are unchanged.
+
+## 0.22.0 — 2026-11-27
+
+- Add experimental, default-off `--leela-fast-first` ordering for covering tests.
+  At introduction, reordered call-phase kills required a clean verification
+  run. The terminal summary reports its state.
+
+## 0.21.0 — 2026-11-26
+
+### Added
+
+- Export Leela’s mutation-testing guidance with `pytest --noconftest --skill`.
+  It prints a Markdown skill for coding agents without collecting tests. (#56, #58)
+
 ## 0.20.0 — 2026-11-26
 
 ### Added

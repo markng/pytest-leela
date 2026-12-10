@@ -116,6 +116,23 @@ def describe_prepare_source_bytecode():
         assert installed_cache.exists()
         assert unrelated.read_text() == "keep"
 
+    def it_removes_matching_assertion_rewrite_caches(tmp_path):
+        source = tmp_path / "test_app.py"
+        source.write_text("def test_app(): pass\n")
+        cache_dir = tmp_path / "__pycache__"
+        cache_dir.mkdir()
+        current_tag = sys.implementation.cache_tag
+        rewritten = [
+            cache_dir / f"test_app.{current_tag}-pytest-older.pyc",
+            cache_dir / f"test_app.{current_tag}-pytest-newer.pyc",
+        ]
+        keep = cache_dir / f"other_test.{current_tag}-pytest-newer.pyc"
+        for artifact in [*rewritten, keep]:
+            artifact.write_bytes(b"cache artifact")
+        _prepare_source_bytecode(ProjectModuleScope(str(tmp_path)))
+        assert all(not artifact.exists() for artifact in rewritten)
+        assert keep.exists()
+
     def it_propagates_a_real_cache_permission_error(tmp_path):
         source = tmp_path / "denied.py"
         source.write_text("value = 1\n")
@@ -1892,6 +1909,75 @@ def describe_django_registry_module_names():
         assert "_shop.views" in names
 
 
+    @pytest.mark.parametrize("fast", [False, True])
+    def it_preserves_package_identity_when_fixtures_reimport_pinned_children(
+        tmp_path, monkeypatch, fast
+    ):
+        files = {
+            "_pin_identity/__init__.py": "",
+            "_pin_identity/shop/__init__.py": "",
+            "_pin_identity/shop/models.py": (
+                "from _pin_identity.support.nested.helpers import Mixin\n"
+            ),
+            "_pin_identity/shop/admin.py": "class ModelAdmin: pass\n",
+            "_pin_identity/shop/views.py": "VALUE = 'original'\n",
+            "_pin_identity/support/__init__.py": "",
+            "_pin_identity/support/nested/__init__.py": "",
+            "_pin_identity/support/nested/helpers.py": "class Mixin: pass\n",
+            "_pin_identity/support/nested/views.py": "VALUE = 'original'\n",
+        }
+        for name, source in files.items():
+            path = tmp_path / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source)
+        monkeypatch.syspath_prepend(str(tmp_path))
+        monkeypatch.setattr(
+            "pytest_leela.runner._django_apps",
+            _FakeApps(True, {"_pin_identity.shop": "_pin_identity.shop.models"}),
+        )
+        try:
+            for name in files:
+                module = name.removesuffix(".py").replace("/", ".")
+                importlib.import_module(module.removesuffix(".__init__"))
+            original = {
+                name: mod for name, mod in sys.modules.items()
+                if name == "_pin_identity" or name.startswith("_pin_identity.")
+            }
+            scope = ProjectModuleScope(str(tmp_path))
+            evicted = scope.module_names()
+            views = {
+                "_pin_identity.shop.views",
+                "_pin_identity.support.nested.views",
+            }
+            assert views <= evicted
+            if fast:
+                _clear_user_modules_fast(evicted)
+            else:
+                _clear_user_modules(scope)
+
+            # A fixture imports the cached child, then accesses it via its parent.
+            for child in (
+                "_pin_identity.shop.models",
+                "_pin_identity.shop.admin",
+                "_pin_identity.support.nested.helpers",
+            ):
+                importlib.import_module(child)
+                parent, _, attr = child.rpartition(".")
+                package = importlib.import_module(parent)
+                assert getattr(package, attr, None) is original[child]
+            for name, mod in original.items():
+                if name not in views:
+                    assert importlib.import_module(name) is mod
+            for name in views:
+                path = tmp_path / (name.replace(".", "/") + ".py")
+                path.write_text("VALUE = 'mutated immediately'\n")
+                assert importlib.import_module(name).VALUE == "mutated immediately"
+        finally:
+            for name in list(sys.modules):
+                if name == "_pin_identity" or name.startswith("_pin_identity."):
+                    sys.modules.pop(name, None)
+
+
 def describe_referenced_closure():
     def _install(monkeypatch, name, **attrs):
         mod = types.ModuleType(name)
@@ -1922,14 +2008,20 @@ def describe_referenced_closure():
 
         assert pinned == {"_rc_only_root"}
 
-    def it_terminates_on_reference_cycles(monkeypatch):
+    def it_terminates_on_cycles_and_keeps_transitive_candidates(monkeypatch):
         a = _install(monkeypatch, "_rc_cycle_a")
         b = _install(monkeypatch, "_rc_cycle_b", a=a)
+        c = _install(monkeypatch, "_rc_cycle_c", a=a)
+        _install(monkeypatch, "_rc_cycle_irrelevant")
         a.b = b
+        b.c = c
 
-        pinned = _referenced_closure(frozenset({"_rc_cycle_a"}), {"_rc_cycle_b"})
+        pinned = _referenced_closure(
+            frozenset({"_rc_cycle_a", "_rc_cycle_b"}),
+            {"_rc_cycle_a", "_rc_cycle_b", "_rc_cycle_c", "_rc_cycle_irrelevant"},
+        )
 
-        assert pinned == {"_rc_cycle_a", "_rc_cycle_b"}
+        assert pinned == {"_rc_cycle_a", "_rc_cycle_b", "_rc_cycle_c"}
 
     def it_keeps_a_registry_modules_dependency_out_of_the_eviction_set(
         tmp_path, monkeypatch
@@ -3380,17 +3472,29 @@ def describe_same_failure_evidence():
     def it_names_an_actual_confirmation_timeout_without_promoting_the_original_failure(
         tmp_path, monkeypatch
     ):
+        from tests.leela.timeout_helpers import ManualTimer
+
+        class Timer(ManualTimer):
+            instances = []
+
+        monkeypatch.setattr(threading, "Timer", Timer)
         code = "\n".join("    " + line for line in counter_code.splitlines())
         project = _project(tmp_path, monkeypatch,
-            "import pytest\nimport time\nfrom evidence_target import add\n"
+            "import pytest\nimport threading\nfrom evidence_target import add\n"
             "@pytest.fixture\ndef endpoint():\n" + code + "\n"
             "    if attempt == 1:\n        raise OSError('initial setup outage')\n"
-            "    if attempt == 3:\n        time.sleep(5.1)\n"
-            "def test_first(endpoint):\n    assert isinstance(add(1, 2), int)\n"
-            "def test_last():\n    pass\n")
-        ids = [f"evidence_tests/test_b_evidence.py::test_{name}" for name in ("first", "last")]
+            "    if attempt == 3:\n        threading.Timer.active.fire()\n"
+            "def describe_evidence():\n"
+            "    def it_runs_first(endpoint):\n        assert isinstance(add(1, 2), int)\n"
+            "    def it_runs_last():\n        pass\n")
+        ids = [f"evidence_tests/test_b_evidence.py::describe_evidence::it_runs_{name}"
+               for name in ("first", "last")]
         result = _baseline_then_mutant(tmp_path, project, ids, dict.fromkeys(ids, 0.0))
         assert result.tests_run == 1
+        assert (tmp_path / "attempts.txt").read_text() == "4"
+        assert [timer.fired for timer in Timer.instances] == [False, True]
+        assert all(timer.interval == 5.0 for timer in Timer.instances)
+        assert all(timer.started and timer.cancelled for timer in Timer.instances)
         _assert_inconclusive_diagnostics_roundtrip(result, tmp_path, [
             "setup:", "OSError: initial setup outage", "confirmation: killed", "<timeout>",
         ])
@@ -3458,3 +3562,359 @@ def describe_same_failure_evidence():
         assert result.error is None
         assert result.tests_run == 1
         assert (tmp_path / "attempts.txt").read_text() == "2"  # no causal retries
+
+
+def describe_child_module_eviction():
+    @pytest.mark.parametrize("eviction", ["full", "fast", "target", "restoration"])
+    def it_reimports_children_of_a_pinned_package(tmp_path, monkeypatch, eviction):
+        from pytest_leela.import_hook import clear_target_modules
+
+        package = tmp_path / "_child_eviction"
+        package.mkdir()
+        (package / "__init__.py").write_text("")
+        (package / "models.py").write_text("class Registered: pass\n")
+        (package / "child.py").write_text("VALUE = 'fresh'\n")
+        monkeypatch.syspath_prepend(str(tmp_path))
+        monkeypatch.setattr(
+            "pytest_leela.runner._django_apps",
+            _FakeApps(True, {"_child_eviction": "_child_eviction.models"}),
+        )
+        try:
+            parent = importlib.import_module("_child_eviction")
+            models = importlib.import_module("_child_eviction.models")
+            registered = models.Registered
+            unrelated = parent.unrelated = object()
+            scope = ProjectModuleScope(str(tmp_path))
+            retired = []
+
+            def import_child(args=None, plugins=None):
+                from _child_eviction import child
+
+                child.VALUE = "retired globals"
+                retired.append(child)
+                return 0
+
+            if eviction == "restoration":
+                # The child is first loaded during the run, then removed by
+                # restoration while the saved (pinned) parent stays alive.
+                monkeypatch.setattr("pytest_leela.runner.pytest.main", import_child)
+                InnerSession(None, None, None, scope)._run_pytest()
+            else:
+                import_child()
+                if eviction == "target":
+                    clear_target_modules(["_child_eviction.child"])
+                elif eviction == "fast":
+                    _clear_user_modules_fast(scope.module_names())
+                else:
+                    _clear_user_modules(scope)
+
+            assert "_child_eviction.child" not in sys.modules
+            from _child_eviction import child
+
+            assert child is not retired[0]
+            assert child is sys.modules["_child_eviction.child"]
+            assert child.VALUE == "fresh"
+            assert parent.child is child
+            assert sys.modules["_child_eviction"] is parent
+            assert parent.models is models
+            assert models.Registered is registered
+            assert parent.unrelated is unrelated
+        finally:
+            for name in list(sys.modules):
+                if name == "_child_eviction" or name.startswith("_child_eviction."):
+                    sys.modules.pop(name, None)
+
+    @pytest.mark.parametrize("ancestor", ["site-packages", "dist-packages"])
+    @pytest.mark.parametrize("eviction", ["full", "fast", "target"])
+    def it_reimports_project_children_below_a_package_named_ancestor(
+        tmp_path, monkeypatch, ancestor, eviction
+    ):
+        from pytest_leela.import_hook import clear_target_modules
+
+        project = tmp_path / ancestor / "project"
+        package = project / "_ancestor_eviction"
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text("")
+        (package / "models.py").write_text("class Registered: pass\n")
+        (package / "child.py").write_text("VALUE = 'fresh'\n")
+        monkeypatch.chdir(project)
+        monkeypatch.syspath_prepend(str(project))
+        monkeypatch.setattr(
+            "pytest_leela.runner._django_apps",
+            _FakeApps(True, {"_ancestor_eviction": "_ancestor_eviction.models"}),
+        )
+        try:
+            parent = importlib.import_module("_ancestor_eviction")
+            models = importlib.import_module("_ancestor_eviction.models")
+            retired = importlib.import_module("_ancestor_eviction.child")
+            retired.VALUE = "stale"
+            scope = ProjectModuleScope(str(project))
+            assert "_ancestor_eviction.child" in scope.module_names()
+            if eviction == "target":
+                clear_target_modules(["_ancestor_eviction.child"])
+            elif eviction == "fast":
+                _clear_user_modules_fast(scope.module_names())
+            else:
+                _clear_user_modules(scope)
+
+            from _ancestor_eviction import child
+
+            assert child is not retired
+            assert child.VALUE == "fresh"
+            assert parent.child is sys.modules["_ancestor_eviction.child"] is child
+            assert sys.modules["_ancestor_eviction"] is parent
+            assert parent.models is models
+        finally:
+            for name in list(sys.modules):
+                if name == "_ancestor_eviction" or name.startswith("_ancestor_eviction."):
+                    sys.modules.pop(name, None)
+
+    @pytest.mark.parametrize("entry", ["missing", "none", "different"])
+    def it_preserves_attributes_that_are_not_the_evicted_child(monkeypatch, entry):
+        parent = types.ModuleType("_eviction_guard")
+        parent.__path__ = []
+        child = types.ModuleType("_eviction_guard.child")
+        parent.child = child
+        monkeypatch.setitem(sys.modules, parent.__name__, parent)
+        if entry != "missing":
+            monkeypatch.setitem(
+                sys.modules, child.__name__,
+                None if entry == "none" else types.ModuleType(child.__name__),
+            )
+        _clear_user_modules_fast(frozenset({child.__name__}))
+        assert parent.child is child
+
+    def it_clears_the_target_subtree_but_not_neighboring_modules(monkeypatch):
+        from pytest_leela import import_hook
+
+        names = (
+            "_target.nested", "_target.nested.child",
+            "_target.nested.child.grandchild", "_target.nested_extra",
+            "_target.other", "_unrelated.child",
+        )
+        modules = {name: types.ModuleType(name) for name in names}
+        neighbors = {name: modules[name] for name in names[3:]}
+        monkeypatch.setattr(import_hook, "sys", types.SimpleNamespace(modules=modules))
+        import_hook.clear_target_modules([names[0]])
+        assert modules == neighbors
+
+    def it_contains_broadened_target_selection_to_owned_children(monkeypatch):
+        import ast
+        import inspect
+        import re
+        from pytest_leela import import_hook
+
+        # Reproduce the suffix-predicate negation without damaging the running
+        # interpreter: use real stdlib objects in an isolated module registry.
+        compiler = re._compiler
+        parent = types.ModuleType("_owned_target")
+        parent.__path__ = []
+        child = types.ModuleType("_owned_target.child")
+        parent.child = child
+        modules = {
+            parent.__name__: parent,
+            child.__name__: child,
+            "re._compiler": compiler,
+            "re": re,
+        }
+        tree = ast.parse(inspect.getsource(import_hook.clear_target_modules))
+        calls = [node for node in ast.walk(tree)
+                 if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Attribute)
+                 and node.func.attr == "startswith"]
+        assert len(calls) == 1
+
+        class NegateSelection(ast.NodeTransformer):
+            def visit_Call(self, node):
+                if node is calls[0]:
+                    return ast.copy_location(ast.UnaryOp(ast.Not(), node), node)
+                return self.generic_visit(node)
+
+        tree = ast.fix_missing_locations(NegateSelection().visit(tree))
+        namespace = dict(vars(import_hook))
+        exec(compile(tree, "<broadened-target-selection>", "exec"), namespace)
+        monkeypatch.setattr(import_hook, "sys", types.SimpleNamespace(modules=modules))
+        namespace["sys"] = import_hook.sys
+        try:
+            namespace["clear_target_modules"]([parent.__name__])
+            assert re._compiler is compiler
+            assert modules["re._compiler"] is compiler
+        finally:
+            # Keep even the red regression safe for pytest's own regex use.
+            re._compiler = compiler
+
+    def it_preserves_the_os_path_compatibility_alias(monkeypatch):
+        path = os.path
+        assert "__path__" not in vars(os)
+        assert sys.modules["os.path"] is path
+        # Register both restorations before eviction: a red run must not
+        # break pytest's own reporting or leave the interpreter damaged.
+        monkeypatch.setattr(os, "path", path)
+        monkeypatch.setitem(sys.modules, "os.path", path)
+        try:
+            _clear_user_modules_fast(frozenset({"os.path"}))
+            assert "os.path" not in sys.modules
+            assert os.path is path
+        finally:
+            os.path = path
+
+    def it_does_not_discover_package_paths_through_getattr(monkeypatch):
+        parent = types.ModuleType("_eviction_alias")
+        child = types.ModuleType("_eviction_alias.child")
+        parent.child = child
+        lookups = []
+
+        def getattr_(name):
+            lookups.append(name)
+            return []
+
+        parent.__getattr__ = getattr_
+        monkeypatch.setitem(sys.modules, parent.__name__, parent)
+        monkeypatch.setitem(sys.modules, child.__name__, child)
+        _clear_user_modules_fast(frozenset({child.__name__}))
+        assert child.__name__ not in sys.modules
+        assert vars(parent)["child"] is child
+        assert lookups == []
+
+    @pytest.mark.parametrize("location", ["stdlib", "application"])
+    def it_only_detaches_application_children_at_the_live_interpreter_boundary(
+        tmp_path, monkeypatch, location
+    ):
+        import json.decoder
+        import pytest_leela.module_bindings
+
+        # A fresh normal import both records coverage of the import-time
+        # root predicate and goes through Leela's mutation hook. Merely using
+        # the cached module kills this mutant in an unfiltered run but is not
+        # selected for line 33; runpy records that line but bypasses the hook.
+        # Restore both registry and package binding after this test.
+        monkeypatch.delitem(sys.modules, "pytest_leela.module_bindings")
+        monkeypatch.delattr(pytest_leela, "module_bindings")
+        from pytest_leela.module_bindings import detach_owned_child
+
+        # A private package keeps even the red case from damaging the
+        # interpreter's real stdlib bindings.
+        parent = types.ModuleType("_live_boundary")
+        parent.__path__ = []
+        child = types.ModuleType("_live_boundary.child")
+        child.__file__ = (
+            json.decoder.__file__ if location == "stdlib"
+            else str(tmp_path / "app" / "child.py")
+        )
+        parent.child = child
+        unrelated = parent.unrelated = object()
+
+        detach_owned_child(child.__name__, child, parent)
+
+        if location == "stdlib":
+            assert vars(parent)["child"] is child
+        else:
+            assert "child" not in vars(parent)
+        assert parent.unrelated is unrelated
+
+    @pytest.mark.parametrize("root_alias", [False, True])
+    @pytest.mark.parametrize("location", ["runtime", "sibling", "nested_source"])
+    def it_normalizes_filesystem_aliases_at_the_ownership_boundary(
+        tmp_path, monkeypatch, root_alias, location
+    ):
+        import runpy
+        import sysconfig
+        from pytest_leela import module_bindings
+
+        # Model sysconfig's public path vs a Homebrew-style physical tree,
+        # in both directions. Reload only the independent boundary snapshot.
+        physical = tmp_path / "Cellar" / "Framework"
+        physical.mkdir(parents=True)
+        alias = tmp_path / "stdlib"
+        alias.symlink_to(physical, target_is_directory=True)
+        root = alias if root_alias else physical
+        file_root = physical if root_alias else alias
+        if location == "nested_source":
+            project = file_root / "site-packages" / "project"
+            filename = project / "app" / "child.py"
+        elif location == "sibling":
+            project = tmp_path / "project"
+            filename = Path(str(root) + "-extra") / "app" / "child.py"
+        else:
+            project = tmp_path / "project"
+            filename = file_root / "app" / "child.py"
+        project.mkdir(parents=True)
+        monkeypatch.chdir(project)
+        get_path = sysconfig.get_path
+        monkeypatch.setattr(
+            sysconfig, "get_path",
+            lambda name: str(root) if name in ("stdlib", "platstdlib") else get_path(name),
+        )
+        boundary = runpy.run_path(module_bindings.__file__)
+        parent = types.ModuleType("_alias_boundary")
+        parent.__path__ = []
+        child = types.ModuleType("_alias_boundary.child")
+        child.__file__ = str(filename)
+        parent.child = child
+        boundary["detach_owned_child"](child.__name__, child, parent)
+        if location == "runtime":
+            assert vars(parent)["child"] is child
+        else:
+            assert "child" not in vars(parent)
+
+    @pytest.mark.parametrize("eviction", ["full", "fast"])
+    def it_preserves_runtime_bindings_when_environment_selection_is_widened(
+        monkeypatch, eviction
+    ):
+        import ast
+        import inspect
+        import importlib.metadata
+        from pytest_leela import import_hook, runner
+
+        metadata = importlib.metadata
+        # Exercise the actual environment-root predicate mutation, with real
+        # interpreter objects but a private registry. Even a failing assertion
+        # must not corrupt pytest's own importlib.metadata binding.
+        # Model the environment subtree explicitly: Homebrew/venv prefixes
+        # need not match the stdlib's physical location. Do not rewrite the
+        # interpreter prefixes or the real module's __file__.
+        metadata_dir = os.path.dirname(os.path.abspath(metadata.__file__))
+        project_root = os.path.dirname(metadata_dir)
+        environment_roots = (os.path.join(metadata_dir, ""),)
+        scope = ProjectModuleScope(project_root)
+        scope.environment_roots = environment_roots
+        tree = ast.parse(inspect.getsource(ProjectModuleScope))
+        predicates = [
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "startswith"
+            and node.args
+            and isinstance(node.args[0], ast.Attribute)
+            and node.args[0].attr == "environment_roots"
+        ]
+        assert len(predicates) == 1
+
+        class WidenEnvironmentSelection(ast.NodeTransformer):
+            def visit_Call(self, node):
+                if node is predicates[0]:
+                    return ast.copy_location(ast.UnaryOp(ast.Not(), node), node)
+                return self.generic_visit(node)
+
+        namespace = dict(vars(runner))
+        exec(compile(ast.fix_missing_locations(WidenEnvironmentSelection().visit(tree)),
+                     "<widened-environment-selection>", "exec"), namespace)
+        widened = namespace["ProjectModuleScope"](project_root)
+        widened.environment_roots = environment_roots
+        modules = {"importlib": importlib, "importlib.metadata": metadata}
+        registry = types.SimpleNamespace(modules=modules)
+        monkeypatch.setattr(runner, "sys", registry)
+        monkeypatch.setattr(import_hook, "sys", registry)
+        assert not scope.contains(metadata.__file__)
+        assert widened.contains(metadata.__file__)
+        try:
+            if eviction == "full":
+                _clear_user_modules(widened)
+            else:
+                _clear_user_modules_fast(widened.module_names())
+            assert "importlib.metadata" not in modules
+            # Reinstating cache entries alone cannot repair a detached binding.
+            modules["importlib.metadata"] = metadata
+            assert vars(importlib)["metadata"] is metadata
+        finally:
+            importlib.metadata = metadata

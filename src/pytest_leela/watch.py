@@ -10,11 +10,15 @@ import json
 import math
 import os
 import signal
+import shlex
+import stat
 from pathlib import Path
 import subprocess
 import sys
 import time
 from uuid import uuid4
+
+import pytest
 
 
 def _git(root: Path, *args: str) -> bytes:
@@ -86,13 +90,71 @@ def _seconds(raw: str) -> float:
     return value
 
 
-def main() -> int:
+def _private_directory(path: Path) -> None:
+    """Reject redirected/shared artifact storage before starting project code."""
+    path.mkdir(mode=0o700, exist_ok=True)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("watch results must be a private, owned directory (not a symlink)")
+
+
+def _lock(path: Path) -> int:
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    info = os.fstat(fd)
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or info.st_mode & 0o077 or info.st_nlink != 1):
+        os.close(fd)
+        raise ValueError("watch lock must be a private, owned regular file")
+    return fd
+
+
+def pytest_main(config: pytest.Config) -> int:
+    """Use pytest's parsed opt-in, but never let a child inherit activation."""
+    targets = config.getoption("target")
+    if len(targets) != 1:
+        raise pytest.UsageError("--leela-watch requires exactly one --target source directory")
+    incompatible = (
+        "skill", "diff", "leela_jsonl", "leela_html", "leela_benchmark",
+        "leela_write_plan", "leela_plan", "leela_shard", "leela_shard_count",
+        "leela_selection_trace", "leela_selection_mutant", "collectonly",
+        "setuponly", "setupplan", "numprocesses",
+    )
+    if any(config.getoption(key, default=None) is not None
+           and config.getoption(key, default=None) is not False for key in incompatible):
+        raise pytest.UsageError("--leela-watch needs a serial ordinary run without diff, reports or plans")
+    if config.getoption("dist", default="no") != "no":
+        raise pytest.UsageError("--leela-watch needs a serial ordinary run")
+    # Flatten config/environment addopts once, then disable implicit addopts in
+    # the child. Keep normal pytest flags, paths and cache_dir unchanged.
+    raw = [*config.getini("addopts"), *shlex.split(os.environ.get("PYTEST_ADDOPTS", "")),
+           *config.invocation_params.args]
+    child_args: list[str] = []
+    skip = False
+    for token in raw:
+        if skip:
+            skip = False
+            continue
+        if token == "--target":
+            skip = True
+        elif token != "--leela-watch" and not token.startswith("--target="):
+            child_args.append(token)
+    source = (Path.cwd() / targets[0]).resolve()
+    return main(["--source", str(source)], pytest_args=child_args)
+
+
+def main(argv: list[str] | None = None, *, pytest_args: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True, help="Source directory relative to the repository root")
     parser.add_argument("--base", default="HEAD", help="Git comparison ref (default: HEAD)")
     parser.add_argument("--interval", type=_seconds, default=0.5, help="Polling interval in seconds")
     parser.add_argument("--debounce", type=_seconds, default=0.75, help="Quiet period in seconds")
-    args = parser.parse_args()
+    parser.add_argument("--leela-optimize-order", action="store_true", help="Use normal advisory test-order hints")
+    args = parser.parse_args(argv)
+    child_args = list(pytest_args or [])
+    if args.leela_optimize_order:
+        child_args.append("--leela-optimize-order")
+    child_env = dict(os.environ)
+    child_env.pop("PYTEST_ADDOPTS", None)
     try:
         root = Path(os.fsdecode(_git(Path.cwd(), "rev-parse", "--show-toplevel").rstrip(b"\n")))
         source = (root / args.source).resolve().relative_to(root)
@@ -101,8 +163,8 @@ def main() -> int:
         # Keep local artifacts outside the working-tree scan.
         git_dir = Path(os.fsdecode(_git(root, "rev-parse", "--absolute-git-dir").rstrip(b"\n")))
         results = git_dir / "leela-watch"
-        results.mkdir(exist_ok=True)
-        with (results / "lock").open("a") as lock:
+        _private_directory(results)
+        with os.fdopen(_lock(results / "lock"), "a") as lock:
             try:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -124,14 +186,18 @@ def main() -> int:
                     scope = ["--diff", base] if mode == "diff" else []
                     run_id = uuid4().hex
                     events = results / f"{run_id}.jsonl"
-                    _status("running", run_id=run_id, revision=revision, base=base, scope=mode)
+                    reason = "tracked-source-diff" if mode == "diff" else "full-target-fallback"
+                    _status("running", run_id=run_id, revision=revision, base=base, scope=mode,
+                            selection_reason=reason)
                     stale = False
                     with subprocess.Popen(
                         [
-                            sys.executable, "-m", "pytest", "--leela", "--target", str(source),
+                            sys.executable, "-m", "pytest", *child_args, "-o", "addopts=",
+                            "--leela", "--target", str(root / source),
                             "--leela-jsonl", str(events), *scope,
                         ],
-                        cwd=root,
+                        cwd=root if pytest_args is None else Path.cwd(),
+                        env=child_env,
                         stdout=sys.stderr,
                         start_new_session=True,
                     ) as process:
@@ -156,6 +222,7 @@ def main() -> int:
                             run_id=run_id,
                             revision=revision,
                             scope=mode,
+                            selection_reason=reason,
                             exit_code=process.returncode,
                             events=str(events) if events.is_file() else None,
                         )

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from pytest_leela.concurrency import WorkerObservation, observe_workers
 from pytest_leela.config import load_config
 from pytest_leela.coverage_tracker import CoveragePlugin
 from pytest_leela.engine import BaselineFailure, Engine
@@ -27,6 +28,8 @@ from pytest_leela.mutant_events import (
 from pytest_leela.operators import ALL_OPERATORS
 from pytest_leela.output import format_terminal_report
 from pytest_leela.resources import ResourceLimits
+from pytest_leela.shard import PlanWritten, SelectionTraceWritten, Shard, ShardError, receipt_path
+from pytest_leela.skill import SKILL_MARKDOWN
 
 
 def _is_test_file(basename: str, python_files: list[str]) -> bool:
@@ -54,7 +57,24 @@ _SKIP_DIRS = {
 def pytest_addoption(parser: pytest.Parser) -> None:
     group = parser.getgroup("leela", "mutation testing")
     group.addoption(
+        "--skill", action="store_true", default=False,
+        help="Print the bundled Leela SKILL.md and exit without collecting tests",
+    )
+    group.addoption(
         "--leela", action="store_true", default=False, help="Enable mutation testing"
+    )
+    group.addoption(
+        "--leela-watch", action="store_true", default=False,
+        help="Opt in to local polling mutation runs (requires one --target directory)",
+    )
+    group.addoption(
+        "--leela-optimize-order",
+        action="store_true",
+        default=False,
+        help=(
+            "Opt in: try the cached killing test first when available, then use timing. "
+            "Requires order-independent tests."
+        ),
     )
     group.addoption(
         "--diff", default=None, help="Only mutate files changed since this git ref"
@@ -79,6 +99,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         metavar="PATH",
         help="Run mutation testing and stream completed mutants to a new JSONL file",
     )
+    group.addoption("--leela-write-plan", metavar="PATH", help="Write a shared mutation plan without running mutants")
+    group.addoption("--leela-selection-trace", metavar="PATH", help="Write one verified selector sidecar, without running mutants")
+    group.addoption("--leela-selection-mutant", type=int, metavar="ID", help="Occurrence ID for --leela-selection-trace")
+    group.addoption("--leela-shard-count", type=int, metavar="N", help="Bind a new plan to N shards")
+    group.addoption("--leela-plan", metavar="PATH", help="Read a shared mutation plan for a shard")
+    group.addoption("--leela-shard", metavar="INDEX/COUNT", help="Run one zero-based shard using --leela-plan")
     group.addoption(
         "--leela-benchmark",
         action="store_true",
@@ -87,13 +113,64 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
+@pytest.hookimpl(tryfirst=True)
+def pytest_cmdline_main(config: pytest.Config) -> int | None:
+    if config.getoption("leela_watch", default=False):
+        from pytest_leela.watch import pytest_main
+
+        return pytest_main(config)
+    if config.getoption("skill", default=False):
+        print(SKILL_MARKDOWN, end="")
+        return pytest.ExitCode.OK
+    return None
+
+
+def _shard_options(config: pytest.Config) -> Shard | None:
+    write, read, part = (config.getoption(k, default=None) for k in (
+        "leela_write_plan", "leela_plan", "leela_shard"
+    ))
+    count_for_plan = config.getoption("leela_shard_count", default=None)
+    trace = config.getoption("leela_selection_trace", default=None)
+    mutant = config.getoption("leela_selection_mutant", default=None)
+    tracing = trace is not None or mutant is not None
+    if tracing and (trace is None or mutant is None or mutant < 0 or read is None or part is None or write is not None or config.getoption("leela_jsonl", default=None) is not None):
+        raise pytest.UsageError("selection trace needs --leela-plan, --leela-shard, --leela-selection-trace and nonnegative --leela-selection-mutant, without JSONL or plan writing")
+    if write is None and read is None and part is None and count_for_plan is None:
+        return None
+    if any(config.getoption(k, default=None) for k in (
+        "skill", "diff", "leela_optimize_order", "leela_benchmark", "leela_html",
+        "collectonly", "setuponly", "setupplan", "numprocesses",
+    )) or config.getoption("dist", default="no") != "no":
+        raise pytest.UsageError("Leela sharding needs a serial ordinary run without diff, optimize-order, benchmark or HTML")
+    if write is not None and read is None and part is None and count_for_plan is not None and count_for_plan > 0:
+        if config.getoption("leela_jsonl", default=None) is not None:
+            raise pytest.UsageError("--leela-write-plan does not emit mutant events")
+        return Shard(Path(write), config.rootpath.resolve(), count=count_for_plan, write=True, config_path=config.inipath)
+    if write is None and read is not None and part is not None and count_for_plan is None:
+        try:
+            index, count = map(int, part.split("/"))
+        except ValueError:
+            pass
+        else:
+            if 0 <= index < count:
+                if config.getoption("leela_jsonl", default=None) is None and not tracing:
+                    raise pytest.UsageError("--leela-shard requires a fresh --leela-jsonl PATH")
+                return Shard(Path(read), config.rootpath.resolve(), index, count, config_path=config.inipath,
+                             trace_path=Path(trace) if trace is not None else None, trace_mutant=mutant)
+    raise pytest.UsageError("use --leela-write-plan PATH --leela-shard-count N or --leela-plan PATH --leela-shard INDEX/COUNT (zero-based)")
+
+
 def pytest_configure(config: pytest.Config) -> None:
+    if config.getoption("leela_watch", default=False):
+        return
+    shard = _shard_options(config)
     if (
-        config.getoption("leela", default=False)
+        shard is not None
+        or config.getoption("leela", default=False)
         or config.getoption("leela_html", default=None)
         or config.getoption("leela_jsonl", default=None) is not None
     ):
-        config.pluginmanager.register(LeelaPlugin(config), "leela-plugin")
+        config.pluginmanager.register(LeelaPlugin(config, shard), "leela-plugin")
     elif config.getoption("leela_benchmark", default=False):
         from pytest_leela.benchmark import BenchmarkPlugin
 
@@ -163,8 +240,9 @@ def _apply_excludes(
 
 
 class LeelaPlugin:
-    def __init__(self, config: pytest.Config) -> None:
+    def __init__(self, config: pytest.Config, shard: Shard | None = None) -> None:
         self.config = config
+        self._shard = shard
         self._coverage_plugin: CoveragePlugin | None = None
 
     def pytest_sessionstart(self, session: pytest.Session) -> None:
@@ -227,16 +305,25 @@ class LeelaPlugin:
         with self.config.stash[blocking_manager_key].unblock():
             yield
 
-    def _concurrency_summary(self, mutant_ran: bool, max_cores: int | None) -> str:
+    def _concurrency_summary(
+        self, mutant_ran: bool, max_cores: int | None,
+        workers_observed: WorkerObservation | None = None,
+    ) -> str:
         # The current Engine calls the mutant runner synchronously. A completed
         # call therefore establishes a peak of one, regardless of CPU settings.
         peak = "1 (serial)" if mutant_ran else "0 (no mutants executed)"
         outer_workers = self.config.getoption("numprocesses", default=None)
         cores = "unset" if max_cores is None else str(max_cores)
         workers = "unset" if outer_workers is None else str(outer_workers)
+        worker_peak = (
+            workers_observed.summary() if workers_observed is not None
+            else "unknown (no observation)" if mutant_ran
+            else "0 (no pytest workers observed)"
+        )
         return (
             f"Leela mutant concurrency (observed peak): {peak}\n"
-            "Pytest test/worker concurrency during mutation: not measured\n"
+            "Mutation test dispatch model: serial calls to in-process pytest.main()\n"
+            f"Pytest worker concurrency during mutation (observed peak): {worker_peak}\n"
             f"Configured only: --max-cores={cores}; outer pytest -n={workers}"
         )
 
@@ -287,9 +374,16 @@ class LeelaPlugin:
             else:
                 print(report)
 
-        zero_concurrency = f"\n{self._concurrency_summary(False, limits.max_cores)}\n"
+        optimize_order = self.config.getoption("leela_optimize_order", default=False)
+        ordering = (
+            "Mutation test order: optimized (cached killer first when available, then timing; "
+            "requires order-independent tests)"
+            if optimize_order
+            else "Mutation test order: standard (optimization off; enable with --leela-optimize-order)"
+        )
+        zero_concurrency = f"\n{self._concurrency_summary(False, limits.max_cores)}\n{ordering}\n"
 
-        if not target_files and events_path is None:
+        if not target_files and events_path is None and self._shard is None:
             write_terminal_report(zero_concurrency)
             return
 
@@ -333,25 +427,45 @@ class LeelaPlugin:
             point = mutant.point
             return (
                 f"id={mutant.mutant_id} {point.file_path!r}:{point.lineno}:{point.col_offset} "
-                f"{point.original_op} -> {mutant.replacement_op}: {timing.status} "
+                f"{point.original_op} -> {mutant.replacement_op}: {'timeout' if timing.timed_out else timing.status} "
                 f"({timing.wall_time_seconds:.3f}s wall time)"
             )
 
         def report_timing(timing: MutantTiming) -> None:
             timings.append(timing)
             write_progress(f"completed mutant {timing_detail(timing)}")
+            if timing.error is not None:
+                # repr keeps multiline diagnostics on one flushed, ID-tagged line.
+                write_progress(
+                    f"mutant error id={timing.mutant.mutant_id}: {timing.error!r}"
+                )
             if events is not None:
                 write_mutant_event(events, timing)
 
         try:
+            if self._shard is not None and not self._shard.write and self._shard.trace_path is None:
+                assert events_path is not None
+                if os.path.lexists(receipt_path(Path(events_path))):
+                    raise ShardError("shard completion receipt already exists")
             with open_mutant_events(events_path) as events:
                 if not target_files:
+                    if self._shard is not None:
+                        raise ShardError("no mutation targets")
                     write_terminal_report(zero_concurrency)
                     return
                 html_path = self.config.getoption("leela_html", default=None)
                 engine = Engine(enabled_categories=enabled_categories)
+                order_hints = None
+                if optimize_order and getattr(self.config, "cache", None) is not None:
+                    from pytest_leela.order_hints import OrderHints
+
+                    try:
+                        hint_path = self.config.cache.mkdir("leela") / "order-v2.json"
+                        order_hints = OrderHints(hint_path, self.config.rootpath)
+                    except OSError:
+                        pass
                 write_progress("finding runnable mutants", leading_newline=True)
-                with self._outer_django_db_unblocked():
+                with self._outer_django_db_unblocked(), observe_workers() as workers_observed:
                     result = engine.run(
                         target_files,
                         test_node_ids=test_node_ids,
@@ -360,12 +474,21 @@ class LeelaPlugin:
                         pre_coverage_map=pre_coverage_map,
                         on_progress=report_progress,
                         on_mutant_timing=report_timing,
+                        optimize_order=optimize_order,
+                        order_hints=order_hints,
+                        shard=self._shard,
                     )
                 if events is not None and html_path is not None:
                     from pytest_leela.html_report import generate_html_report
 
-                    generate_html_report(result, html_path, jsonl_fd=events.fileno())
-        except (BaselineFailure, MutantEventsError) as exc:
+                    generate_html_report(result, html_path, jsonl_fd=events.fileno(), ordering=ordering)
+        except SelectionTraceWritten:
+            write_terminal_report("\nLeela: verified selection trace written; no mutants executed\n")
+            return
+        except PlanWritten:
+            write_terminal_report("\nLeela: shared mutation plan written\n")
+            return
+        except (BaselineFailure, MutantEventsError, ShardError) as exc:
             message = f"\nleela: aborted: {exc}\n"
             if tw:
                 tw.write(message)
@@ -380,14 +503,21 @@ class LeelaPlugin:
                 write_progress(f"  {timing_detail(timing)}")
 
         report = format_terminal_report(result)
-        report += f"\n{self._concurrency_summary(bool(timings), limits.max_cores)}\n"
+        report += f"\n{self._concurrency_summary(bool(timings), limits.max_cores, workers_observed)}\n{ordering}\n"
 
         write_terminal_report(report)
 
         if html_path is not None and events_path is None:
             from pytest_leela.html_report import generate_html_report
 
-            generate_html_report(result, html_path)
+            generate_html_report(result, html_path, ordering=ordering)
 
         if result.survived or (result.errors and leela_config.fail_on_error):
             session.exitstatus = 1
+        if self._shard is not None:
+            assert events_path is not None
+            try:
+                self._shard.complete(Path(events_path))
+            except ShardError as exc:
+                write_terminal_report(f"\nleela: aborted: {exc}\n")
+                session.exitstatus = 1

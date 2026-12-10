@@ -11,8 +11,9 @@ import sys
 import types
 from typing import Any
 
-from pytest_leela.ast_analysis import eligible_assignment_rhs, is_bare_predicate
+from pytest_leela.ast_analysis import eligible_assignment_rhs, inline_dict_string_values, is_bare_predicate
 from pytest_leela.models import Mutant
+from pytest_leela.module_bindings import detach_owned_child
 
 # AST operator classes by name
 _OP_CLASSES: dict[str, type] = {
@@ -59,6 +60,10 @@ class MutantApplier(ast.NodeTransformer):
             and node.lineno == self.mutant.point.lineno
             and hasattr(node, "col_offset")
             and node.col_offset == self.mutant.point.col_offset
+            and (self.mutant.point.end_lineno is None
+                 or getattr(node, "end_lineno", None) == self.mutant.point.end_lineno)
+            and (self.mutant.point.end_col_offset is None
+                 or getattr(node, "end_col_offset", None) == self.mutant.point.end_col_offset)
         )
 
     def visit_BinOp(self, node: ast.BinOp) -> ast.AST:
@@ -84,6 +89,19 @@ class MutantApplier(ast.NodeTransformer):
             if op_class is not None:
                 node.op = op_class()
                 self.applied = True
+        return self.generic_visit(node)
+
+    def visit_Dict(self, node: ast.Dict) -> ast.AST:
+        if (
+            self.mutant.point.node_type == "DictValue"
+            and self.mutant.point.original_op == "str_literal"
+            and self.mutant.replacement_op == "empty_str"
+        ):
+            for value in inline_dict_string_values(node):
+                if self._matches(value):
+                    value.value = ""
+                    self.applied = True
+                    break
         return self.generic_visit(node)
 
     def visit_Assign(self, node: ast.Assign | ast.AnnAssign) -> ast.AST:
@@ -405,7 +423,19 @@ class MutatingFinder(importlib.abc.MetaPathFinder):
                 self.import_errors,
             )
             loader._import_failures = self._import_failures
-            return importlib.machinery.ModuleSpec(fullname, loader, origin=filename)
+            # Match SourceFileLoader: importing pkg.__init__ (or __init__)
+            # loads an ordinary module, even though its filename is __init__.py.
+            is_package = (
+                os.path.basename(filename) == "__init__.py"
+                and fullname.rsplit(".", 1)[-1] != "__init__"
+            )
+            spec = importlib.machinery.ModuleSpec(
+                fullname, loader, origin=filename, is_package=is_package
+            )
+            if is_package:
+                # Preserve relative imports and child lookup for initializers.
+                spec.submodule_search_locations = [os.path.dirname(filename)]
+            return spec
         return None
 
 
@@ -430,11 +460,30 @@ def remove_hook(finder: MutatingFinder) -> None:
         pass
 
 
+def _evict_module(name: str) -> None:
+    """Evict a module and detach its exact reference on a live package parent."""
+    module = sys.modules.pop(name, None)
+    if module is None:
+        return
+    parent_name, _, _ = name.rpartition(".")
+    parent = sys.modules.get(parent_name)
+    # Use the namespace directly: package __getattr__ may import the child.
+    # Non-packages can expose compatibility aliases (e.g. os.path); evicting
+    # their cache entries must not remove those attributes.
+    if parent is not None:
+        detach_owned_child(name, module, parent)
+
+
 def clear_target_modules(module_names: list[str]) -> None:
     """Remove target modules from sys.modules to force re-import."""
     for name in module_names:
-        sys.modules.pop(name, None)
+        target_parts = name.split(".")
+        _evict_module(name)
         # Also clear submodules
         to_remove = [k for k in sys.modules if k.startswith(name + ".")]
         for k in to_remove:
-            del sys.modules[k]
+            # Candidate discovery is not authority to detach a live package
+            # binding. Check ownership independently, by module-name components,
+            # so a broadened candidate filter cannot evict unrelated modules.
+            if k.split(".")[:len(target_parts)] == target_parts:
+                _evict_module(k)

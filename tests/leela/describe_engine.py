@@ -29,7 +29,7 @@ from pytest_leela.models import (
 )
 from pytest_leela.operators import build_allowed_keys
 from pytest_leela.resources import ResourceLimits
-from pytest_leela.runner import ProjectModuleScope
+from pytest_leela.runner import ProjectModuleScope, run_baseline
 
 
 def describe_engine():
@@ -214,6 +214,51 @@ def describe_Engine_run():
         assert result.mutants_tested >= 2
         assert result.killed >= 1
         assert result.wall_time_seconds > 0
+
+    @pytest.mark.parametrize("package", ["identity_pkg", "identity_pkg.nested"])
+    def it_applies_initializer_mutations_to_the_package_identity(
+        tmp_path, monkeypatch, package
+    ):
+        # Minimized from the historical cachetools.__init__ mis-targeting:
+        # a real package import must execute the mutant, not the original.
+        package_dir = tmp_path
+        for part in package.split("."):
+            package_dir /= part
+            package_dir.mkdir()
+            (package_dir / "__init__.py").write_text("")
+        target = package_dir / "__init__.py"
+        target.write_text(
+            "from .sibling import VALUE\n\n"
+            "def value():\n"
+            "    return VALUE\n"
+        )
+        (package_dir / "sibling.py").write_text("VALUE = 7\n")
+        # Keep inner pytest node IDs independent of parent configuration.
+        (tmp_path / "pytest.ini").write_text("[pytest]\n")
+        test_dir = tmp_path / "checks"
+        test_dir.mkdir()
+        (test_dir / "test_identity.py").write_text(
+            f"import {package} as subject\n"
+            "import sys\n\n"
+            "def test_value():\n"
+            f"    assert subject is sys.modules[{package!r}]\n"
+            f"    assert subject.__package__ == {package!r}\n"
+            "    assert subject.__spec__.submodule_search_locations is not None\n"
+            "    assert subject.value() == 7\n"
+        )
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.syspath_prepend(str(tmp_path))
+
+        result = Engine(
+            use_types=False, use_coverage=False, enabled_categories=["return"]
+        ).run([str(target)], str(test_dir))
+
+        assert result.total_mutants == result.mutants_tested == 1
+        [verdict] = result.results
+        assert verdict.mutant.point.module_name == package
+        assert verdict.mutant.replacement_op == "None"
+        assert verdict.status == "killed"
+        assert verdict.verified_killing_test == "checks/test_identity.py::test_value"
 
     def it_reports_wall_time_as_positive(tmp_path, monkeypatch):
         target = tmp_path / "eng_t2.py"
@@ -624,6 +669,9 @@ def describe_Engine_mutant_timing():
         assert list(remaining) == []
         (recorded,) = result.results
         assert recorded.status == status
+        assert recorded.error == (
+            "pytest crashed: RuntimeError: boom" if status == "error" else None
+        )
         assert recorded.killing_test == killing_test
         assert recorded.time_seconds == inner_seconds
         assert recorded.wall_time_seconds == wall_seconds
@@ -631,7 +679,10 @@ def describe_Engine_mutant_timing():
         assert events == [
             MutationProgress("baseline", 0, 1, 0),
             MutationProgress("mutation", 0, 1, 0, recorded.mutant),
-            MutantTiming(recorded.mutant, status, wall_seconds),
+            MutantTiming(
+                recorded.mutant, status, wall_seconds, error=recorded.error,
+                timed_out=killing_test == "<timeout>",
+            ),
             MutationProgress("done", 1, 1, 0),
         ]
 
@@ -1125,8 +1176,21 @@ def describe_Engine_baseline_source_freshness():
             if selected
             else {"test_dir": str(tests)}
         )
-        first = Engine(use_types=False, use_coverage=False).run([str(target)], **options)
-        assert first.mutants_tested > 0
+        if changed_input == "helper" and selected:
+            # Keep one full Engine-to-Engine timestamp cache regression.
+            first = Engine(use_types=False, use_coverage=False).run([str(target)], **options)
+            assert first.mutants_tested > 0
+        else:
+            # Cache seeding uses real imports and pytest assertion rewriting,
+            # but need not run a mutation campaign before the edit.
+            seed = run_baseline(
+                test_ids=options.get("test_node_ids"),
+                test_dir=options.get("test_dir"),
+                known_user_modules=frozenset(),
+                scope=ProjectModuleScope(),
+            )
+            assert seed.error() is None
+            assert not seed.failures()
         assert "fresh_target" not in sys.modules
         changed, old, new = {
             "target": (target, "a + b", "a - b"),
