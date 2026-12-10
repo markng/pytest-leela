@@ -14,8 +14,9 @@ import mcp.types as types
 
 from examples.leela_synthetic.fixture import prepare
 from tests.leela.describe_synthetic_mcp import record
-from pytest_leela.mcp import URI
 from pytest_leela.mcp_status import Status
+
+URI = "leela://mutation/status"
 
 
 @pytest.fixture
@@ -254,3 +255,109 @@ def describe_cli_fallback():
               "--events-dir", str(reader.events), "--soft-time-threshold", ".1", "--once"])
         result = json.loads(capsys.readouterr().out)
         assert result == reader.snapshot()
+
+
+def describe_mcp_import():
+    def it_is_inert_when_imported_with_unrelated_cli_arguments(monkeypatch, capsys):
+        # Import in a test body, never during collection: an entry-guard mutant
+        # must fail an ordinary test rather than abort the inner pytest session.
+        import importlib
+
+        monkeypatch.setattr(sys, "argv", ["pytest", "--not-an-mcp-option"])
+        from pytest_leela import mcp
+        # Exercise the guard even if the CLI fallback test imported it first.
+        importlib.reload(mcp)
+        assert mcp.URI == URI
+        assert capsys.readouterr() == ("", "")
+
+
+def describe_status_validation_boundaries():
+    @pytest.mark.parametrize("seconds,signal", [(0, "killed"), (.099, "killed"), (.1, "slow_kill")])
+    def it_applies_the_inclusive_soft_threshold(seam, seconds, signal):
+        reader, _, path = seam
+        row = record(seconds=seconds) | {
+            "file_path": str(reader.checkout / "subject.py"), "assertion_backed": True}
+        path.write_text(json.dumps(row) + "\n")
+        assert reader.snapshot()["events"][0]["signal"] == signal
+
+    @pytest.mark.parametrize("changes", [
+        {"lineno": True}, {"col_offset": True}, {"wall_time_seconds": True},
+        {"wall_time_seconds": "1"}, {"file_path": "subject.py"},
+        {"file_path": "/tmp/../subject.py"}, {"module_name": None},
+        {"original_op": 1}, {"replacement_op": []},
+    ])
+    def it_rejects_bad_types_and_noncanonical_paths(seam, changes):
+        reader, _, _ = seam
+        row = record() | {"file_path": str(reader.checkout / "subject.py")} | changes
+        with pytest.raises(ValueError):
+            reader.validate(row)
+
+    @pytest.mark.parametrize("field,value", [
+        ("run_id", "a" * 31), ("run_id", "A" * 32), ("run_id", 42),
+        ("revision", "c" * 39), ("revision", "c" * 65), ("revision", None),
+    ])
+    def it_rejects_invalid_generation_identity(seam, field, value):
+        reader, status, _ = seam
+        reader.journal.write_text(json.dumps(status | {field: value}) + "\n")
+        snapshot = reader.snapshot()
+        assert snapshot["state"] == "unknown"
+        assert snapshot["identity"] is None
+        assert snapshot["events"] == []
+
+    def it_invalidates_rows_if_the_generation_changes_during_read(seam, monkeypatch):
+        from pytest_leela import mcp_status
+        reader, status, path = seam
+        path.write_text(json.dumps(record() | {"file_path": str(reader.checkout / "subject.py")}) + "\n")
+        original = mcp_status.rows
+        calls = 0
+
+        def racing_rows(source):
+            nonlocal calls
+            if source == reader.journal:
+                calls += 1
+                if calls == 2:
+                    return [status | {"revision": "f" * 40}]
+            return original(source)
+
+        monkeypatch.setattr(mcp_status, "rows", racing_rows)
+        result = reader.snapshot()
+        assert calls == 2
+        assert result["state"] == "unknown"
+        assert result["events"] == []
+
+    @pytest.mark.parametrize("failure", [OSError, ValueError, TypeError])
+    def it_never_exposes_exception_payloads_in_resource_diagnostics(seam, monkeypatch, failure):
+        reader, _, _ = seam
+
+        def broken(result):
+            raise failure("PRIVATE user source and /secret/path")
+
+        monkeypatch.setattr(reader, "_read", broken)
+        snapshot = reader.snapshot()
+        assert snapshot["state"] == "unknown"
+        assert snapshot["events"] == []
+        assert snapshot["diagnostic"] == "status input unavailable or invalid"
+        assert "PRIVATE" not in json.dumps(snapshot)
+
+
+def describe_cli_private_errors():
+    @pytest.mark.parametrize("failure,message", [
+        (OSError, "status input unavailable or invalid"),
+        (ValueError, "status input unavailable or invalid"),
+        (ImportError, "install pytest-leela[mcp] for stdio MCP"),
+    ])
+    def it_reports_safe_errors_only_on_stderr(monkeypatch, capsys, failure, message):
+        from pytest_leela import mcp
+
+        def broken(*args):
+            raise failure("PRIVATE user source and /secret/path")
+
+        monkeypatch.setattr(mcp, "Status", broken)
+        with pytest.raises(SystemExit) as caught:
+            mcp.main(["--checkout", ".", "--status", "status", "--events-dir", ".", "--once"])
+        assert caught.value.code == 2
+        output = capsys.readouterr()
+        assert output.out == ""
+        assert message in output.err
+        assert "PRIVATE" not in output.err
+        assert "/secret/path" not in output.err

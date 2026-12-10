@@ -90,10 +90,10 @@ def main(argv: list[str] | None = None) -> None:
             print(json.dumps(status.snapshot(), allow_nan=False))
         else:
             asyncio.run(serve(status))
-    except ImportError as error:
-        parser.error(f"install pytest-leela[mcp] for stdio MCP: {error}")
-    except (OSError, ValueError) as error:
-        parser.error(str(error))
+    except ImportError:
+        parser.error("install pytest-leela[mcp] for stdio MCP")
+    except (OSError, ValueError):
+        parser.error("status input unavailable or invalid")
 
 
 if __name__ == "__main__":

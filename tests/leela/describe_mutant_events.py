@@ -433,3 +433,23 @@ def describe_error_diagnostics():
         monkeypatch.setattr("pytest_leela.plugin.format_terminal_report", lambda _: "report")
         plugin.pytest_sessionfinish(session, exitstatus=0)
         engine.return_value.run.assert_called_once()
+
+
+def describe_assertion_evidence_boundaries():
+    @pytest.mark.parametrize("status,timed_out,evidence,expected", [
+        ("killed", False, True, True), ("killed", False, False, False),
+        ("survived", False, True, False), ("error", False, True, False),
+        ("killed", True, True, False),
+    ])
+    def it_emits_evidence_only_for_nontimeout_assertion_kills(tmp_path, status, timed_out, evidence, expected):
+        path = tmp_path / "events"
+        point = MutationPoint("/source.py", "source", 1, 0, "BinOp", "Add", None)
+        timing = MutantTiming(Mutant(point, "Sub", 1), status, .5,
+                              timed_out=timed_out, assertion_backed=evidence)
+        with mutant_events.open_mutant_events(str(path)) as stream:
+            mutant_events.write_mutant_event(stream, timing)
+        event, = _read_events(path)
+        assert event["verdict"] == ("timeout" if timed_out else status)
+        assert ("assertion_backed" in event) is expected
+        if expected:
+            assert event["assertion_backed"] is True

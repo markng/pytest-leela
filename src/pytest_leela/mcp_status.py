@@ -54,8 +54,10 @@ class Status:
                         or last.get("run_id") != result["identity"]["run"]
                         or last.get("revision") != result["identity"]["revision"]):
                     result.update(state="unknown", events=[])
-        except (OSError, ValueError, KeyError, TypeError, OverflowError) as error:
-            result.update(state="unknown", events=[], diagnostic=str(error))
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
+            # Filesystem and decoder exceptions can contain private paths or
+            # source data. The resource exposes only a stable safe diagnostic.
+            result.update(state="unknown", events=[], diagnostic="status input unavailable or invalid")
         return result
 
     def _read(self, result: dict[str, Any]) -> None:
