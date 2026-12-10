@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.26.0 — Unreleased
+
+### Added
+
+- Add the opt-in `dict_value` mutation category: replace one direct nonempty
+  string value in a dictionary literal with `""`, using its exact AST span.
+  Keys, expansions, computed values and dictionary comprehensions are excluded.
+  Default operators are unchanged. Explicit `all` includes `dict_value`, so
+  all-operator runs can have a larger score denominator and a different score.
+  This ships the previously proposed operator from #107; the historical review
+  proposal's review-only/no-release wording no longer describes release status.
+
+### Fixed
+
+- Automatically refresh Celery tasks owned by modules being reloaded during each
+  in-process baseline or mutation run, including retained project registrations.
+  Temporarily detach matching tasks and shared-task finalizers, then restore
+  prior task/callback identities and current/default app pointers on cleanup.
+  Preserve unrelated registrations without importing Celery, finalizing apps or
+  clearing whole registries. Verified with optional Celery 5.6.3; this is scoped
+  serial in-process handling, not worker/concurrent-registration support or
+  general application-state rollback. (#108)
+
+### Documentation
+
+- Document the offline Leela conformance suite, its local command and evidence
+  boundaries; external PyMutBench behavior remains unmeasured. (#106)
+
+This release is based on combined public main
+`6f66730a4278eeea25f23cdb1b9fa936d1ab0272` (#107 and #108 included).
+#109 and #110 are not included.
+
 ## 0.25.3 — 2026-12-09
 
 ### Fixed
@@ -76,12 +108,6 @@
   clean baseline, validate the plan and write selected test IDs and provenance,
   then stop before mutant dispatch. The `executed: false` sidecar is diagnostic,
   not a verdict, completion receipt or evidence of historical run parity. (#78)
-
-## Unreleased
-
-- Always write JSONL schema v2 in serial and sharded runs, distinguishing
-  timeout verdicts without opt-in. Remove the JSONL version switch and v1-write
-  fallback; retain historical v1 and mixed-version shard reader support.
 
 ## 0.24.2 — 2026-12-06
 
