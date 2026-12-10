@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.26.0 — Unreleased
+## 0.26.1 — Unreleased
+
+### Fixed
+
+- Report observed pytest test-worker concurrency separately from Leela's mutation workers using supported pytest hooks. Leave `pytest.main` unchanged and report unknown when a nested run cannot be observed. (#109)
+
+### Verification
+
+- Add bounded release-conformance probes and regression tests. (#112)
+
+## 0.26.0 — 2026-12-09
 
 ### Added
 
