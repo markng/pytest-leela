@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.26.4 — 2026-12-11
+
+### Fixed
+
+- Restore distribution discovery after in-process pytest sessions first import
+  `importlib_metadata`, so repeated sessions still discover pytest-describe's
+  nested examples. Preserve the caller's preloaded discovery state. (#125)
+
+### Verification
+
+- Characterize nested, parametrized pytest-describe selection and private
+  aliases for imported production functions; defaults are unchanged. (#124)
+
 ## 0.26.3 — 2026-12-11
 
 ### Fixed
