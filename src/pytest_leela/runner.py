@@ -156,6 +156,14 @@ class ProjectModuleScope:
             and not name.startswith(_KEEP_PREFIXES)
         }
         pinned = _referenced_closure(_django_registry_module_names(), project)
+        # A cached child is not reattached when its evicted parent is imported
+        # again. Keep ancestors of the entire closure, but do not traverse their
+        # namespaces: package attributes also reference ordinary mutable siblings.
+        for name in tuple(pinned):
+            parent = name.rpartition(".")[0]
+            while parent:
+                pinned.add(parent)
+                parent = parent.rpartition(".")[0]
         return frozenset(project - pinned)
 
 
