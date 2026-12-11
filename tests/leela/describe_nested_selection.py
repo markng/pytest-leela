@@ -32,3 +32,34 @@ def describe_nested_parameterized_selection():
             assert verdict["tests_run"] > 0
             assert set(verdict["test_ids_run"]) <= set(expected)
             assert verdict["killing_test"] in expected
+
+
+def describe_nested_import_configuration():
+    def it_requires_private_aliases_for_non_example_functions(pytester):
+        pytester.makeini("")
+        # Public imported production functions become unintended examples.
+        # This invalid clean baseline is not evidence of mutation kills.
+        pytester.makepyfile(calc='def increase(value):\n    return value + 1\n')
+        test = pytester.makepyfile(test_calc='''
+            def describe_outer():
+                def describe_nested():
+                    from calc import increase
+
+                    def it_increases():
+                        assert increase(1) == 2
+        ''')
+        invalid = pytester.runpytest_subprocess("-q", "-p", "no:leela")
+        invalid.assert_outcomes(passed=1, errors=1)
+        assert "fixture 'value' not found" in invalid.stdout.str()
+
+        test.write_text(test.read_text().replace(
+            "from calc import increase", "from calc import increase as _increase"
+        ).replace("assert increase(1)", "assert _increase(1)"))
+        collection = pytester.runpytest_subprocess("--collect-only", "-q", f"--rootdir={pytester.path}")
+        assert collection.ret == 0
+        collection.stdout.fnmatch_lines([
+            "test_calc.py::describe_outer::describe_nested::it_increases",
+            "1 test collected*",
+        ])
+        corrected = pytester.runpytest_subprocess("-q", "-p", "no:leela")
+        corrected.assert_outcomes(passed=1)
