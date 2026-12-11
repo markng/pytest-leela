@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.26.3 — 2026-12-11
+
+### Fixed
+
+- Select the tests that execute a multiline conditional’s guard even when the
+  guard is below the expression’s first line. This avoids reporting a false
+  survivor when an omitted test would catch the mutation. (#122)
+
 ## 0.26.2 — 2026-12-10
 
 ### Fixed
