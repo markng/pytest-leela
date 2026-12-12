@@ -1,0 +1,226 @@
+[
+  {
+    "case": "it_distinguishes_baseline_chil0",
+    "observations": [
+      {
+        "parent": {
+          "value": 3,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil0/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, 3)"
+          ],
+          "loader": "SourceFileLoader"
+        },
+        "child": {
+          "value": 3,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil0/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, 3)"
+          ],
+          "loader": "SourceFileLoader"
+        }
+      },
+      {
+        "parent": {
+          "value": -1,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil0/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, -1)"
+          ],
+          "loader": "MutatingLoader"
+        },
+        "child": {
+          "value": 3,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil0/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, 3)"
+          ],
+          "loader": "SourceFileLoader"
+        }
+      }
+    ],
+    "result": {
+      "status": "survived",
+      "error": null,
+      "tests_run": 1,
+      "killing_test": null,
+      "verified_killing_test": null
+    }
+  },
+  {
+    "case": "it_distinguishes_baseline_chil1",
+    "observations": [
+      {
+        "parent": {
+          "value": 3,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil1/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, 3)"
+          ],
+          "loader": "SourceFileLoader"
+        },
+        "child": {
+          "value": 3,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil1/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, 3)"
+          ],
+          "loader": "SourceFileLoader"
+        }
+      },
+      {
+        "parent": {
+          "value": -1,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil1/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, -1)"
+          ],
+          "loader": "MutatingLoader"
+        },
+        "child": {
+          "value": -1,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil1/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, -1)"
+          ],
+          "loader": "MutatingLoader"
+        }
+      }
+    ],
+    "result": {
+      "status": "killed",
+      "error": null,
+      "tests_run": 1,
+      "killing_test": "test_boundary.py::describe_boundary::it_checks_the_child",
+      "verified_killing_test": "test_boundary.py::describe_boundary::it_checks_the_child"
+    }
+  },
+  {
+    "case": "it_distinguishes_baseline_chil2",
+    "observations": [
+      {
+        "parent": {
+          "value": 3,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil2/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, 3)"
+          ],
+          "loader": "SourceFileLoader"
+        },
+        "child": {
+          "value": 3,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil2/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, 3)"
+          ],
+          "loader": "SourceFileLoader"
+        }
+      },
+      {
+        "parent": {
+          "value": -1,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil2/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, -1)"
+          ],
+          "loader": "MutatingLoader"
+        },
+        "child": {
+          "value": 3,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil2/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, 3)"
+          ],
+          "loader": "SourceFileLoader"
+        }
+      }
+    ],
+    "result": {
+      "status": "survived",
+      "error": null,
+      "tests_run": 1,
+      "killing_test": null,
+      "verified_killing_test": null
+    }
+  },
+  {
+    "case": "it_distinguishes_baseline_chil3",
+    "observations": [
+      {
+        "parent": {
+          "value": 3,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil3/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, 3)"
+          ],
+          "loader": "SourceFileLoader"
+        },
+        "child": {
+          "value": 3,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil3/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, 3)"
+          ],
+          "loader": "SourceFileLoader"
+        }
+      },
+      {
+        "parent": {
+          "value": -1,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil3/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, -1)"
+          ],
+          "loader": "MutatingLoader"
+        },
+        "child": {
+          "value": -1,
+          "file": "/work/venv/child-evidence/it_distinguishes_baseline_chil3/boundary_subject.py",
+          "disk_sha256": "70e7c9a400f46047f6da8d1b93940fc1e8f2f1577cd7a1c3672931536a08d4d5",
+          "code": [
+            "95006701",
+            "(None, -1)"
+          ],
+          "loader": "MutatingLoader"
+        }
+      }
+    ],
+    "result": {
+      "status": "killed",
+      "error": null,
+      "tests_run": 1,
+      "killing_test": "test_boundary.py::describe_boundary::it_checks_the_child",
+      "verified_killing_test": "test_boundary.py::describe_boundary::it_checks_the_child"
+    }
+  }
+]
