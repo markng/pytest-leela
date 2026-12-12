@@ -75,12 +75,15 @@ class CoveragePlugin:
         application caches. Aliases are deduplicated by wrapper identity.
         """
         caches = {}
+        # Resolve the builtin descriptor once per scan, not once per loaded
+        # module. Calling this bound descriptor still bypasses user hooks.
+        module_namespace = vars(types.ModuleType)["__dict__"].__get__
         for module in list(sys.modules.values()):
             if not isinstance(module, types.ModuleType):
                 continue
             # The base descriptor bypasses LazyLoader and user attribute hooks,
             # including a module subclass's __dict__ property.
-            namespace = vars(types.ModuleType)["__dict__"].__get__(module)
+            namespace = module_namespace(module)
             if namespace.get("__file__") not in self.target_files:
                 continue
             for value in list(namespace.values()):
