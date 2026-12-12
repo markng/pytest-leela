@@ -119,3 +119,102 @@ def describe_signal_transaction():
         calls.clear()
         signal.send(Sender)
         assert calls == ["unrelated", "outer"]
+
+
+def describe_registration_ownership_boundaries():
+    @pytest.mark.parametrize("retained", [False, True], ids=["evicted", "retained"])
+    @pytest.mark.parametrize("inside", [False, True], ids=["outside", "inside"])
+    @pytest.mark.parametrize("weak", [False, True], ids=["strong", "weak"])
+    def it_only_discovers_evicted_project_registrations(monkeypatch, tmp_path, retained, inside, weak):
+        import types
+        pytest.importorskip("django")
+        from django.dispatch import Signal
+        from pytest_leela.django_state import refresh_django_signals
+
+        signal = Signal()
+        monkeypatch.setitem(sys.modules, "django.db.models.signals", types.SimpleNamespace(post_save=signal))
+        project = tmp_path / "project"
+        filename = (project if inside else tmp_path / "external") / "registration.py"
+        module = types.ModuleType("boundary_registration")
+        calls = []
+        module.calls = calls
+        exec(compile("def listener(**kwargs):\n    calls.append('registration')\n", str(filename), "exec"), module.__dict__)
+        if retained:
+            monkeypatch.setitem(sys.modules, module.__name__, module)
+        else:
+            monkeypatch.delitem(sys.modules, module.__name__, raising=False)
+        def before(**kwargs):
+            calls.append("before")
+        def after(**kwargs):
+            calls.append("after")
+        signal.connect(before, weak=False)
+        signal.connect(module.listener, weak=weak)
+        signal.connect(after, weak=False)
+        prior = list(signal.receivers)
+        with refresh_django_signals(frozenset(), lambda path: Path(path).is_relative_to(project)):
+            signal.send(sender=None)
+            assert calls == (["before", "after"] if inside and not retained
+                             else ["before", "registration", "after"])
+        assert signal.receivers == prior
+        calls.clear()
+        signal.send(sender=None)
+        assert calls == ["before", "registration", "after"]
+
+
+def describe_registration_replay_hook():
+    @pytest.mark.parametrize("weak", [False, True], ids=["strong", "weak"])
+    def it_imports_an_evicted_registration_and_restores_the_original(monkeypatch, tmp_path, weak):
+        import importlib
+        import types
+        pytest.importorskip("django")
+        from django.dispatch import Signal
+        from pytest_leela.django_state import refresh_django_signals
+
+        signal = Signal()
+        monkeypatch.setitem(sys.modules, "django.db.models.signals", types.SimpleNamespace(post_save=signal))
+        state = types.ModuleType("replay_observer")
+        state.signal, state.calls, state.generations = signal, [], []
+        state.weak = weak
+        monkeypatch.setitem(sys.modules, state.__name__, state)
+        name = "hook_only_registration"
+        (tmp_path / f"{name}.py").write_text(
+            "import replay_observer as state\n"
+            "generation = len(state.generations)\n"
+            "state.generations.append(generation)\n"
+            "def listener(**kwargs):\n    state.calls.append(generation)\n"
+            "state.signal.connect(listener, weak=state.weak, dispatch_uid='listener')\n"
+        )
+        monkeypatch.syspath_prepend(str(tmp_path))
+        def before(**kwargs):
+            state.calls.append("before")
+        def after(**kwargs):
+            state.calls.append("after")
+        signal.connect(before, weak=False)
+        # Only startup imports registration directly. During refresh the hook
+        # alone must import a new module and connect its actual listener.
+        monkeypatch.delitem(sys.modules, name, raising=False)
+        original = importlib.import_module(name)
+        signal.connect(after, weak=False)
+        prior = list(signal.receivers)
+        sys.modules.pop(name)
+        try:
+            with refresh_django_signals(
+                frozenset(), lambda path: Path(path).is_relative_to(tmp_path),
+            ) as replay:
+                signal.send(sender=None)
+                assert state.calls == ["before", "after"]
+                assert name not in sys.modules
+                assert replay is not None
+                replay.pytest_collection()
+                assert state.generations == [0, 1]
+                assert sys.modules[name] is not original
+                assert sys.modules[name].listener is not original.listener
+                state.calls.clear()
+                signal.send(sender=None)
+                assert state.calls == ["before", "after", 1]
+            assert signal.receivers == prior
+            state.calls.clear()
+            signal.send(sender=None)
+            assert state.calls == ["before", 0, "after"]
+        finally:
+            sys.modules.pop(name, None)
