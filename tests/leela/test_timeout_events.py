@@ -1,5 +1,8 @@
 """Timeout classification, historical readers, and real CLI deadlines."""
 
+# Import shard inside examples/helpers, not during collection: an import-time
+# guard mutant must reach the call-phase contract, not abort the selected suite.
+
 import io
 import json
 import sys
@@ -11,9 +14,6 @@ from pytest_leela.engine import Engine
 from pytest_leela.models import Mutant, MutantTiming, MutationPoint
 from pytest_leela.mutant_events import write_mutant_event
 from pytest_leela.runner import InnerSession, ProjectModuleScope
-from pytest_leela.shard import (
-    Plan, ShardError, _result_evidence, _write_object, receipt_path, verify_results,
-)
 
 
 @pytest.mark.parametrize("observed_failure", [False, True])
@@ -98,48 +98,51 @@ def test_jsonl_versioned_field_set_and_legacy_timing_constructor(verdict):
     }
 
 
-@pytest.mark.parametrize("receipt_schemas", [(1, 1), (2, 2), (1, 2), (2, 1)])
-@pytest.mark.parametrize("formats", [(1, 1), (2, 2), (1, 2), (2, 1)])
-def test_shards_accept_old_and_new_deadlines(
-    tmp_path, formats, receipt_schemas,
-):
-    points = [
-        MutationPoint(str(tmp_path / "subject.py"), "subject", n + 2, 4, "BinOp", "Add", None)
-        for n in range(4)
-    ]
-    plan = Plan("seal", 2, [
-        [i, "subject.py", "subject", p.lineno, 4, "Add", "Sub"]
-        for i, p in enumerate(points)
-    ], [[0, 2], [1, 3]], {}, "fingerprint", True)
-    outputs = []
-    for index, ids in enumerate(plan.members):
-        path = tmp_path / f"shard-{index}.jsonl"
-        with path.open("w") as stream:
-            for i in ids:
-                write_mutant_event(stream, MutantTiming(
-                    Mutant(points[i], "Sub", i), "killed", 0.1,
-                    timed_out=True,
-                ))
-        if formats[index] == 1:
-            _make_historical_v1(path)
-        evidence = _result_evidence(plan, index, path)
-        assert evidence["outcomes"] == {"killed": 2 if formats[index] == 1 else 0,
-                                        "timeout": 2 if formats[index] == 2 else 0,
-                                        "survived": 0, "error": 0}
-        if receipt_schemas[index] == 1:
-            evidence["schema"] = 1
-            evidence["outcomes"]["killed"] += evidence["outcomes"].pop("timeout")
-        _write_object(receipt_path(path), evidence)
-        outputs.append(path)
-    expected = {"killed": 2 * formats.count(1), "timeout": 2 * formats.count(2),
-                "survived": 0, "error": 0}
-    assert verify_results(plan, outputs) == expected
-    assert verify_results(plan, outputs[::-1]) == expected
-    # Receipt order is immaterial, but within-shard completion order is strict.
-    lines = outputs[0].read_text().splitlines(keepends=True)
-    outputs[0].write_text("".join(reversed(lines)))
-    with pytest.raises(ShardError, match="unexpected shard JSONL identity"):
-        _result_evidence(plan, 0, outputs[0])
+def describe_shards_accept_old_and_new_deadlines():
+    @pytest.mark.parametrize("receipt_schemas", [(1, 1), (2, 2), (1, 2), (2, 1)])
+    @pytest.mark.parametrize("formats", [(1, 1), (2, 2), (1, 2), (2, 1)])
+    def it_shards_accept_old_and_new_deadlines(
+        tmp_path, formats, receipt_schemas,
+    ):
+        from pytest_leela.shard import Plan, ShardError, _result_evidence, _write_object, receipt_path, verify_results
+
+        points = [
+            MutationPoint(str(tmp_path / "subject.py"), "subject", n + 2, 4, "BinOp", "Add", None)
+            for n in range(4)
+        ]
+        plan = Plan("seal", 2, [
+            [i, "subject.py", "subject", p.lineno, 4, "Add", "Sub"]
+            for i, p in enumerate(points)
+        ], [[0, 2], [1, 3]], {}, "fingerprint", True)
+        outputs = []
+        for index, ids in enumerate(plan.members):
+            path = tmp_path / f"shard-{index}.jsonl"
+            with path.open("w") as stream:
+                for i in ids:
+                    write_mutant_event(stream, MutantTiming(
+                        Mutant(points[i], "Sub", i), "killed", 0.1,
+                        timed_out=True,
+                    ))
+            if formats[index] == 1:
+                _make_historical_v1(path)
+            evidence = _result_evidence(plan, index, path)
+            assert evidence["outcomes"] == {"killed": 2 if formats[index] == 1 else 0,
+                                            "timeout": 2 if formats[index] == 2 else 0,
+                                            "survived": 0, "error": 0}
+            if receipt_schemas[index] == 1:
+                evidence["schema"] = 1
+                evidence["outcomes"]["killed"] += evidence["outcomes"].pop("timeout")
+            _write_object(receipt_path(path), evidence)
+            outputs.append(path)
+        expected = {"killed": 2 * formats.count(1), "timeout": 2 * formats.count(2),
+                    "survived": 0, "error": 0}
+        assert verify_results(plan, outputs) == expected
+        assert verify_results(plan, outputs[::-1]) == expected
+        # Receipt order is immaterial, but within-shard completion order is strict.
+        lines = outputs[0].read_text().splitlines(keepends=True)
+        outputs[0].write_text("".join(reversed(lines)))
+        with pytest.raises(ShardError, match="unexpected shard JSONL identity"):
+            _result_evidence(plan, 0, outputs[0])
 
 
 @pytest.mark.parametrize("exception", [SystemExit, AssertionError])
@@ -227,20 +230,23 @@ def _make_historical_v1(path):
     path.write_text("".join(json.dumps(row) + "\n" for row in rows))
 
 
-@pytest.mark.parametrize("version", [1, 0, 3, True, "2", None])
-def test_shard_rejects_timeout_unless_explicit_v2(tmp_path, version):
-    point = MutationPoint(str(tmp_path / "subject.py"), "subject", 2, 4, "BinOp", "Add", None)
-    plan = Plan("seal", 1, [[64, "subject.py", "subject", 2, 4, "Add", "Sub"]],
-                [[0]], {}, "fingerprint", True)
-    path = tmp_path / "events.jsonl"
-    with path.open("w") as stream:
-        write_mutant_event(stream, MutantTiming(Mutant(point, "Sub", 64), "killed", 0.1,
-                                               timed_out=True))
-    row = json.loads(path.read_text())
-    row["schema_version"] = version
-    path.write_text(json.dumps(row) + "\n")
-    with pytest.raises(ShardError, match="invalid shard JSONL"):
-        _result_evidence(plan, 0, path)
+def describe_shard_rejects_timeout_unless_explicit_v2():
+    @pytest.mark.parametrize("version", [1, 0, 3, True, "2", None])
+    def it_shard_rejects_timeout_unless_explicit_v2(tmp_path, version):
+        from pytest_leela.shard import Plan, ShardError, _result_evidence
+
+        point = MutationPoint(str(tmp_path / "subject.py"), "subject", 2, 4, "BinOp", "Add", None)
+        plan = Plan("seal", 1, [[64, "subject.py", "subject", 2, 4, "Add", "Sub"]],
+                    [[0]], {}, "fingerprint", True)
+        path = tmp_path / "events.jsonl"
+        with path.open("w") as stream:
+            write_mutant_event(stream, MutantTiming(Mutant(point, "Sub", 64), "killed", 0.1,
+                                                   timed_out=True))
+        row = json.loads(path.read_text())
+        row["schema_version"] = version
+        path.write_text(json.dumps(row) + "\n")
+        with pytest.raises(ShardError, match="invalid shard JSONL"):
+            _result_evidence(plan, 0, path)
 
 
 def describe_jsonl_cli_timeout():
@@ -248,6 +254,8 @@ def describe_jsonl_cli_timeout():
     @pytest.mark.parametrize("timer_driven", [False, True])
     def it_reports_timeout_end_to_end(pytester, sharded, timer_driven):
         """Use the real CLI, engine, collector, writer and (optionally) receipts."""
+        from pytest_leela.shard import verify_results
+
         pytester.makeini("[pytest]")
         pytester.makepyprojecttoml('[tool.pytest-leela]\noperators = ["assignment"]')
         pytester.makepyfile(
@@ -353,39 +361,42 @@ def test_cli_rejects_removed_jsonl_format(pytester, version):
     assert not (pytester.path / "events.jsonl").exists()
 
 
-@pytest.mark.parametrize("format_version", [1, 2])
-@pytest.mark.parametrize("damage", ["identity", "path", "extra", "time", "truncated", "count", "receipt"])
-def test_versioned_shards_keep_integrity_checks(tmp_path, format_version, damage):
-    point = MutationPoint(str(tmp_path / "subject.py"), "subject", 2, 4, "BinOp", "Add", None)
-    plan = Plan("seal", 1, [[64, "subject.py", "subject", 2, 4, "Add", "Sub"]],
-                [[0]], {}, "fingerprint", True)
-    path = tmp_path / "events.jsonl"
-    with path.open("w") as stream:
-        write_mutant_event(stream, MutantTiming(Mutant(point, "Sub", 64), "killed", 0.1,
-                                               timed_out=True))
-    if format_version == 1:
-        _make_historical_v1(path)
-    _write_object(receipt_path(path), _result_evidence(plan, 0, path))
-    row = json.loads(path.read_text())
-    if damage == "identity":
-        row["original_op"] = "Mult"
-    elif damage == "path":
-        row["file_path"] = "subject.py"
-    elif damage == "extra":
-        row["unexpected"] = True
-    elif damage == "time":
-        row["wall_time_seconds"] = -1
-    elif damage == "receipt":
-        # Even a valid row with altered timing cannot reuse its prior receipt.
-        row["wall_time_seconds"] += 1
-    text = json.dumps(row) + "\n"
-    if damage == "truncated":
-        text = text[:-1]
-    elif damage == "count":
-        text += text
-    path.write_text(text)
-    with pytest.raises(ShardError):
-        verify_results(plan, [path])
+def describe_versioned_shards_keep_integrity_checks():
+    @pytest.mark.parametrize("format_version", [1, 2])
+    @pytest.mark.parametrize("damage", ["identity", "path", "extra", "time", "truncated", "count", "receipt"])
+    def it_versioned_shards_keep_integrity_checks(tmp_path, format_version, damage):
+        from pytest_leela.shard import Plan, ShardError, _result_evidence, _write_object, receipt_path, verify_results
+
+        point = MutationPoint(str(tmp_path / "subject.py"), "subject", 2, 4, "BinOp", "Add", None)
+        plan = Plan("seal", 1, [[64, "subject.py", "subject", 2, 4, "Add", "Sub"]],
+                    [[0]], {}, "fingerprint", True)
+        path = tmp_path / "events.jsonl"
+        with path.open("w") as stream:
+            write_mutant_event(stream, MutantTiming(Mutant(point, "Sub", 64), "killed", 0.1,
+                                                   timed_out=True))
+        if format_version == 1:
+            _make_historical_v1(path)
+        _write_object(receipt_path(path), _result_evidence(plan, 0, path))
+        row = json.loads(path.read_text())
+        if damage == "identity":
+            row["original_op"] = "Mult"
+        elif damage == "path":
+            row["file_path"] = "subject.py"
+        elif damage == "extra":
+            row["unexpected"] = True
+        elif damage == "time":
+            row["wall_time_seconds"] = -1
+        elif damage == "receipt":
+            # Even a valid row with altered timing cannot reuse its prior receipt.
+            row["wall_time_seconds"] += 1
+        text = json.dumps(row) + "\n"
+        if damage == "truncated":
+            text = text[:-1]
+        elif damage == "count":
+            text += text
+        path.write_text(text)
+        with pytest.raises(ShardError):
+            verify_results(plan, [path])
 
 
 @pytest.mark.parametrize("outcome", ["passed", "timeout", "crash", "exit"])
