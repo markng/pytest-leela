@@ -258,10 +258,15 @@ def describe_local_watch_storage():
         opened = Mock(return_value=fd)
         inspected = Mock(return_value=info)
         closed = Mock()
-        monkeypatch.setattr(watch.os, "open", opened)
-        monkeypatch.setattr(watch.os, "fstat", inspected)
-        monkeypatch.setattr(watch.os, "close", closed)
-        monkeypatch.setattr(watch.os, "getuid", lambda: 1000)
+        # Replace only the watch module's OS reference, not Python's shared os.
+        monkeypatch.setattr(
+            watch, "os",
+            SimpleNamespace(
+                open=opened, fstat=inspected, close=closed, getuid=lambda: 1000,
+                O_CREAT=os.O_CREAT, O_RDWR=os.O_RDWR,
+                O_NOFOLLOW=os.O_NOFOLLOW, O_NONBLOCK=os.O_NONBLOCK,
+            ),
+        )
         path = Path("synthetic-lock")
 
         with pytest.raises(ValueError, match="watch lock must be a private, owned regular file"):
