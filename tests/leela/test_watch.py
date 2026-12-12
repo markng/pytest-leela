@@ -3,7 +3,7 @@
 import json
 import os
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 import signal
 import subprocess
 import sys
@@ -151,6 +151,27 @@ def describe_local_watch():
                     result, mutants = finished("full")
                     assert result["exit_code"] == 0, mutants
                     assert mutants and all(mutant["verdict"] == "killed" for mutant in mutants)
+                    if entry == "cli":
+                        # A warm killer hint must never stand in for execution:
+                        # weakening only tests makes the same source survive again.
+                        put("test_subject.py", test_header)
+                        result, mutants = finished("full")
+                        assert result["exit_code"] == 1
+                        assert any(row["verdict"] == "survived" for row in mutants)
+                        put("test_subject.py", test_header + "        assert not positive(0)\n        assert not positive(-1)\n")
+                        result, mutants = finished("full")
+                        assert result["exit_code"] == 0
+                        assert mutants and all(row["verdict"] == "killed" for row in mutants)
+                        # Config edits reload configuration and widen beyond the
+                        # affected source, even with no test/source edit this time.
+                        put("pyproject.toml", '[tool.pytest-leela]\noperators = ["comparison"]\n')
+                        result, mutants = finished("full")
+                        assert result["exit_code"] == 0
+                        assert mutants and all(Path(row["file_path"]).name == "subject.py" for row in mutants)
+                        put("pyproject.toml", '[tool.pytest-leela]\noperators = ["comparison", "arithmetic"]\n')
+                        result, mutants = finished("full")
+                        assert result["exit_code"] == 0
+                        assert any(Path(row["file_path"]).name == "unrelated.py" for row in mutants)
                     # A subsequent source edit must not hide the still-dirty test.
                     (tmp_path / ".git/hold").touch()
                     put("src/subject.py", "def positive(value):\n    return value > (0)\n")
@@ -169,6 +190,10 @@ def describe_local_watch():
                     assert not list((tmp_path / ".git/leela-watch").glob(f"{began['run_id']}.jsonl"))
                     result, _ = finished("full")
                     assert result["exit_code"] == 0
+                    # Both rapid saves above must coalesce into this one run,
+                    # not leave another invocation queued after completion.
+                    with pytest.raises(Empty):
+                        states.get(timeout=1.0)
                 finally:
                     if process.poll() is None:
                         process.send_signal(signal.SIGINT)

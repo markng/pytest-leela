@@ -456,11 +456,12 @@ class LeelaPlugin:
                 html_path = self.config.getoption("leela_html", default=None)
                 engine = Engine(enabled_categories=enabled_categories)
                 order_hints = None
-                if optimize_order and getattr(self.config, "cache", None) is not None:
+                cache = getattr(self.config, "cache", None)
+                if optimize_order and cache is not None:
                     from pytest_leela.order_hints import OrderHints
 
                     try:
-                        hint_path = self.config.cache.mkdir("leela") / "order-v2.json"
+                        hint_path = cache.mkdir("leela") / "order-v2.json"
                         order_hints = OrderHints(hint_path, self.config.rootpath)
                     except OSError:
                         pass
