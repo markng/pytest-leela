@@ -24,7 +24,7 @@ def describe_skill_option():
         assert "survivor" in body and "--leela" in body
 
     def it_does_not_intercept_normal_pytest(pytester):
-        pytester.makepyfile(test_plain="def test_plain():\n    pass\n")
+        pytester.makepyfile(test_plain="def describe_plain():\n    def it_passes():\n        pass\n")
 
         result = pytester.runpytest_subprocess("-q")
 
@@ -35,6 +35,8 @@ def describe_skill_option():
     @pytest.mark.parametrize("requested", [False, True])
     def it_only_handles_the_skill_mode_when_selected(capsys, requested):
         def getoption(name, default=None):
+            if name == "leela_watch":
+                return False
             assert name == "skill"
             return requested
 

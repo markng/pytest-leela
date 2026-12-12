@@ -107,3 +107,9 @@ Third-party dispatch hooks also make the overall observation **unknown**.
 This does not measure CPU usage or concurrency inside a test (threads,
 subprocesses, async tasks). Reporting uses hooks only, never replaces
 `pytest.main()`, and does not change execution, defaults, or JSONL events.
+
+## Experimental local watcher (explicit opt-in)
+
+`pytest --leela-watch --target src` explicitly starts local polling mutation
+runs. The module entry `python -m pytest_leela.watch --source src` remains available; see [local watch](docs/watch.md) for scope, safety and limitations.
+It is not enabled by pytest, agent/tool events, or installation.
