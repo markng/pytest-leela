@@ -11,12 +11,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pytest_leela.engine import (
-    BaselineFailure,
-    Engine,
-    _clean_process_state,
-    _module_name_from_path,
-)
 from pytest_leela.import_hook import MutatingFinder
 from pytest_leela.models import (
     CoverageMap,
@@ -34,6 +28,7 @@ from pytest_leela.runner import ProjectModuleScope, run_baseline
 
 def describe_engine():
     def it_is_importable():
+        from pytest_leela.engine import Engine
         from pytest_leela.engine import Engine
 
         assert Engine is not None
@@ -57,6 +52,7 @@ def _make_dummy_finder() -> MutatingFinder:
 def describe_clean_process_state():
     def it_removes_stale_mutating_finders_from_meta_path():
         """Kills engine.py line 67: not isinstance(f, MutatingFinder) → isinstance(...)."""
+        from pytest_leela.engine import _clean_process_state
         stale_finder = _make_dummy_finder()
         original_meta_path = sys.meta_path[:]
         try:
@@ -70,6 +66,7 @@ def describe_clean_process_state():
             sys.meta_path[:] = original_meta_path
 
     def it_preserves_non_mutating_finders_in_meta_path():
+        from pytest_leela.engine import _clean_process_state
         original_meta_path = sys.meta_path[:]
         original_non_mutating = [
             f for f in sys.meta_path if not isinstance(f, MutatingFinder)
@@ -86,6 +83,7 @@ def describe_clean_process_state():
             sys.meta_path[:] = original_meta_path
 
     def it_removes_modules_loaded_from_temp_directories():
+        from pytest_leela.engine import _clean_process_state
         tmp_dir = tempfile.gettempdir()
         fake_mod = types.ModuleType("_stale_tmp_fixture_mod")
         fake_mod.__file__ = os.path.join(tmp_dir, "stale_target.py")
@@ -102,6 +100,7 @@ def describe_clean_process_state():
     def it_keeps_installed_packages_from_a_venv_under_the_temp_dir(monkeypatch):
         """A project whose virtualenv lives under /tmp must keep its packages:
         evicting them breaks C-extension re-imports in every inner run."""
+        from pytest_leela.engine import _clean_process_state
         fake_mod = types.ModuleType("_tmp_venv_pkg_mod")
         fake_mod.__file__ = os.path.join(
             tempfile.gettempdir(), "proj", ".venv", "site-packages", "pkg.py"
@@ -114,6 +113,7 @@ def describe_clean_process_state():
 
     def it_keeps_leela_modules_loaded_from_the_temp_dir(monkeypatch):
         """A leela checkout under /tmp must not lose its own modules."""
+        from pytest_leela.engine import _clean_process_state
         fake_mod = types.ModuleType("pytest_leela._tmp_checkout_mod")
         fake_mod.__file__ = os.path.join(tempfile.gettempdir(), "src", "m.py")
         monkeypatch.setitem(sys.modules, "pytest_leela._tmp_checkout_mod", fake_mod)
@@ -123,6 +123,7 @@ def describe_clean_process_state():
         assert sys.modules["pytest_leela._tmp_checkout_mod"] is fake_mod
 
     def it_keeps_non_temp_modules():
+        from pytest_leela.engine import _clean_process_state
         original_keys = set(sys.modules.keys())
 
         _clean_process_state()
@@ -141,18 +142,21 @@ def describe_clean_process_state():
 
 def describe_module_name_from_path():
     def it_converts_nested_path_to_dotted_name(tmp_path, monkeypatch):
+        from pytest_leela.engine import _module_name_from_path
         monkeypatch.chdir(tmp_path)
         file_path = str(tmp_path / "src" / "foo" / "bar.py")
         result = _module_name_from_path(file_path)
         assert result == "src.foo.bar"
 
     def it_converts_single_file_to_module_name(tmp_path, monkeypatch):
+        from pytest_leela.engine import _module_name_from_path
         monkeypatch.chdir(tmp_path)
         file_path = str(tmp_path / "mymodule.py")
         result = _module_name_from_path(file_path)
         assert result == "mymodule"
 
     def it_preserves_path_without_py_suffix(tmp_path, monkeypatch):
+        from pytest_leela.engine import _module_name_from_path
         monkeypatch.chdir(tmp_path)
         file_path = str(tmp_path / "pkg" / "data")
         result = _module_name_from_path(file_path)
@@ -160,6 +164,7 @@ def describe_module_name_from_path():
 
     def it_prefers_longest_sys_path_match(tmp_path, monkeypatch):
         """When multiple sys.path entries match, pick the longest (most specific)."""
+        from pytest_leela.engine import _module_name_from_path
         src_dir = tmp_path / "src"
         pkg_dir = src_dir / "mypkg"
         pkg_dir.mkdir(parents=True)
@@ -177,6 +182,7 @@ def describe_module_name_from_path():
 
     def it_falls_back_to_cwd_when_no_sys_path_match(tmp_path, monkeypatch):
         """When file is not under any sys.path entry, use CWD-relative."""
+        from pytest_leela.engine import _module_name_from_path
         monkeypatch.chdir(tmp_path)
         # Clear sys.path of anything that matches
         original_path = sys.path.copy()
@@ -189,6 +195,7 @@ def describe_module_name_from_path():
 
 def describe_Engine_run():
     def it_finds_and_kills_mutants_in_a_tiny_module(tmp_path, monkeypatch):
+        from pytest_leela.engine import Engine
         target = tmp_path / "eng_target.py"
         target.write_text("def add(a, b):\n    return a + b\n")
 
@@ -221,6 +228,7 @@ def describe_Engine_run():
     ):
         # Minimized from the historical cachetools.__init__ mis-targeting:
         # a real package import must execute the mutant, not the original.
+        from pytest_leela.engine import Engine
         package_dir = tmp_path
         for part in package.split("."):
             package_dir /= part
@@ -261,6 +269,7 @@ def describe_Engine_run():
         assert verdict.verified_killing_test == "checks/test_identity.py::test_value"
 
     def it_reports_wall_time_as_positive(tmp_path, monkeypatch):
+        from pytest_leela.engine import Engine
         target = tmp_path / "eng_t2.py"
         target.write_text("def noop():\n    return 1\n")
         test_dir = tmp_path / "eng_t2_tests"
@@ -277,6 +286,7 @@ def describe_Engine_run():
 
     def it_counts_total_mutants_including_pruned(tmp_path, monkeypatch):
         """total_mutants = len(all_mutants) + total_pruned."""
+        from pytest_leela.engine import Engine
         target = tmp_path / "eng_t3.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         test_dir = tmp_path / "eng_t3_tests"
@@ -296,6 +306,7 @@ def describe_Engine_run():
 
         Kills line 108: + → -
         """
+        from pytest_leela.engine import Engine
         target = tmp_path / "t_pruned.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         test_dir = tmp_path / "t_pruned_tests"
@@ -320,6 +331,7 @@ def describe_Engine_run():
         Kills line 116: and → or, in → not in
         Kills line 117: in → not in
         """
+        from pytest_leela.engine import Engine
         target = tmp_path / "t_diff.py"
         target.write_text(
             "def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n"
@@ -357,6 +369,7 @@ def describe_Engine_run():
     def it_counts_candidates_and_pruned_over_changed_lines_only(tmp_path, monkeypatch):
         """Regression: under --diff the summary counted every mutation point
         in the file as a candidate ("159 candidates" for 88 run)."""
+        from pytest_leela.engine import Engine
         target = tmp_path / "t_diffcount.py"
         target.write_text(
             "def join(a: str, b: str) -> str:\n    return a + b\n\n"
@@ -397,6 +410,7 @@ def describe_Engine_run():
 
         Kills line 129: not x → x
         """
+        from pytest_leela.engine import Engine
         target = tmp_path / "t_mem.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         test_dir = tmp_path / "t_mem_tests"
@@ -425,6 +439,7 @@ def describe_Engine_run():
 
         Kills line 151: - → + and - → *
         """
+        from pytest_leela.engine import Engine
         target = tmp_path / "t_time.py"
         # Assignment only — no mutation points, so no mutant runs
         target.write_text("x = 1\n")
@@ -445,6 +460,7 @@ def describe_Engine_run():
         assert result.wall_time_seconds == pytest.approx(0.5)
 
     def it_populates_coverage_map_in_run_result(tmp_path, monkeypatch):
+        from pytest_leela.engine import Engine
         target = tmp_path / "eng_cov.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         test_dir = tmp_path / "eng_cov_tests"
@@ -462,6 +478,7 @@ def describe_Engine_run():
         assert isinstance(result.coverage_map, CoverageMap)
 
     def it_sets_coverage_map_to_none_when_coverage_disabled(tmp_path, monkeypatch):
+        from pytest_leela.engine import Engine
         target = tmp_path / "eng_nocov.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         test_dir = tmp_path / "eng_nocov_tests"
@@ -478,6 +495,7 @@ def describe_Engine_run():
         assert result.coverage_map is None
 
     def it_populates_target_sources_keyed_by_file_path(tmp_path, monkeypatch):
+        from pytest_leela.engine import Engine
         target = tmp_path / "eng_src.py"
         source = "def add(a, b):\n    return a + b\n"
         target.write_text(source)
@@ -510,6 +528,7 @@ def describe_Engine_run():
         mis-reported as SURVIVED — even though ``test_double`` would have
         caught any of them.
         """
+        from pytest_leela.engine import Engine
         target = tmp_path / "uses_file.py"
         target.write_text(
             "from pathlib import Path\n"
@@ -552,6 +571,7 @@ def describe_Engine_mutation_progress():
     def it_counts_recorded_outcomes_without_counting_pruned_or_unrun_mutants(
         tmp_path, monkeypatch
     ):
+        from pytest_leela.engine import Engine
         target = tmp_path / "progress_target.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         monkeypatch.chdir(tmp_path)
@@ -583,6 +603,7 @@ def describe_Engine_mutation_progress():
         ]
 
     def it_reports_zero_without_starting_baseline_or_a_mutant(tmp_path, monkeypatch):
+        from pytest_leela.engine import Engine
         target = tmp_path / "empty_target.py"
         target.write_text("name = None\n")
         monkeypatch.chdir(tmp_path)
@@ -616,6 +637,7 @@ def describe_Engine_mutant_timing():
     def it_times_the_complete_runner_call_without_changing_its_result(
         tmp_path, monkeypatch, steps, status, wall_seconds, inner_seconds, killing_test
     ):
+        from pytest_leela.engine import Engine
         from pytest_leela.runner import InnerSession, _failure_evidence
 
         target = tmp_path / "timed.py"
@@ -689,18 +711,22 @@ def describe_Engine_mutant_timing():
 
 def describe_Engine_enabled_categories():
     def it_stores_enabled_categories_as_none_by_default():
+        from pytest_leela.engine import Engine
         engine = Engine()
         assert engine._enabled_categories is None
 
     def it_stores_enabled_categories_when_provided():
+        from pytest_leela.engine import Engine
         engine = Engine(enabled_categories=["arithmetic", "comparison"])
         assert engine._enabled_categories == ["arithmetic", "comparison"]
 
     def it_precomputes_allowed_keys_as_none_by_default():
+        from pytest_leela.engine import Engine
         engine = Engine()
         assert engine._allowed_keys is None
 
     def it_precomputes_allowed_keys_as_frozenset():
+        from pytest_leela.engine import Engine
         engine = Engine(enabled_categories=["arithmetic", "comparison"])
         expected = build_allowed_keys(["arithmetic", "comparison"])
         assert engine._allowed_keys == expected
@@ -708,6 +734,7 @@ def describe_Engine_enabled_categories():
 
     def it_passes_allowed_keys_through_to_mutations_for(tmp_path, monkeypatch):
         """Verify precomputed allowed_keys is forwarded to mutations_for during run."""
+        from pytest_leela.engine import Engine
         target = tmp_path / "cat_target.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         test_dir = tmp_path / "cat_tests"
@@ -740,6 +767,7 @@ def describe_Engine_enabled_categories():
 
     def it_passes_allowed_keys_through_to_count_pruned(tmp_path, monkeypatch):
         """Verify precomputed allowed_keys is forwarded to count_pruned during run."""
+        from pytest_leela.engine import Engine
         target = tmp_path / "cat_pruned.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         test_dir = tmp_path / "cat_pruned_tests"
@@ -772,6 +800,7 @@ def describe_Engine_enabled_categories():
 
     def it_filters_mutants_when_category_restricts_operators(tmp_path, monkeypatch):
         """With only 'return' enabled, BinOp mutants should be excluded."""
+        from pytest_leela.engine import Engine
         target = tmp_path / "cat_filter.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         test_dir = tmp_path / "cat_filter_tests"
@@ -800,6 +829,7 @@ def describe_Engine_enabled_categories():
 
     def it_is_backwards_compatible_with_none_categories(tmp_path, monkeypatch):
         """None categories = all operators, same as no filtering."""
+        from pytest_leela.engine import Engine
         target = tmp_path / "cat_compat.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         test_dir = tmp_path / "cat_compat_tests"
@@ -824,6 +854,7 @@ def describe_Engine_enabled_categories():
 
 def _skip_baseline():
     """These tests pin test-id selection, not the baseline check."""
+    from pytest_leela.engine import Engine
     return patch.object(Engine, "_check_baseline")
 
 
@@ -832,6 +863,7 @@ def describe_Engine_run_pre_coverage_map():
 
     def it_uses_pre_coverage_map_when_provided(tmp_path, monkeypatch):
         """When pre_coverage_map is provided, collect_coverage should NOT be called."""
+        from pytest_leela.engine import Engine
         target = tmp_path / "precov_target.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         abs_target = os.path.abspath(str(target))
@@ -862,6 +894,7 @@ def describe_Engine_run_pre_coverage_map():
         tmp_path, monkeypatch
     ):
         """When pre_coverage_map is None and use_coverage=True, collect_coverage is called."""
+        from pytest_leela.engine import Engine
         target = tmp_path / "fallback_cov.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         monkeypatch.chdir(tmp_path)
@@ -889,6 +922,7 @@ def describe_Engine_run_pre_coverage_map():
         tmp_path, monkeypatch
     ):
         """With use_coverage=False and no pre_coverage_map, coverage_map should be None."""
+        from pytest_leela.engine import Engine
         target = tmp_path / "nocov_target.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         monkeypatch.chdir(tmp_path)
@@ -948,6 +982,7 @@ def describe_Engine_run_test_id_fallback():
         and test_node_ids is not None``, which also fires when test_ids
         is already set.
         """
+        from pytest_leela.engine import Engine
         target = tmp_path / "fb_cov.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         abs_target = os.path.abspath(str(target))
@@ -998,6 +1033,7 @@ def describe_Engine_run_test_id_fallback():
         test_node_ids is None`` — second clause is False (test_node_ids
         is provided), so fallback never fires.
         """
+        from pytest_leela.engine import Engine
         target = tmp_path / "fb_no_cov.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         monkeypatch.chdir(tmp_path)
@@ -1040,6 +1076,7 @@ def describe_Engine_run_test_id_fallback():
         Verify the coverage-mapped tests are passed to the runner
         without being overwritten by the fallback.
         """
+        from pytest_leela.engine import Engine
         target = tmp_path / "fb_covonly.py"
         target.write_text("def add(a, b):\n    return a + b\n")
         abs_target = os.path.abspath(str(target))
@@ -1086,6 +1123,7 @@ def describe_Engine_run_baseline():
     """No mutant runs unless the selected tests pass with no mutation."""
 
     def it_aborts_when_a_test_fails_without_any_mutation(tmp_path, monkeypatch):
+        from pytest_leela.engine import BaselineFailure, Engine
         target, test_dir = _write_project(
             tmp_path,
             monkeypatch,
@@ -1108,6 +1146,7 @@ def describe_Engine_run_baseline():
         )
 
     def it_aborts_when_the_unmutated_run_errors(tmp_path, monkeypatch):
+        from pytest_leela.engine import BaselineFailure, Engine
         target, test_dir = _write_project(
             tmp_path,
             monkeypatch,
@@ -1122,6 +1161,7 @@ def describe_Engine_run_baseline():
             engine.run([str(target)], test_dir=str(test_dir))
 
     def it_runs_mutants_when_the_baseline_is_clean(tmp_path, monkeypatch):
+        from pytest_leela.engine import Engine
         target, test_dir = _write_project(
             tmp_path,
             monkeypatch,
@@ -1136,6 +1176,7 @@ def describe_Engine_run_baseline():
         assert result.killed == result.mutants_tested
 
     def it_skips_the_baseline_when_there_are_no_mutants(tmp_path, monkeypatch):
+        from pytest_leela.engine import Engine
         target = tmp_path / "bl_empty.py"
         target.write_text("X = None\n")
         monkeypatch.chdir(tmp_path)
@@ -1152,6 +1193,7 @@ def describe_Engine_baseline_source_freshness():
     def it_rejects_same_timestamp_edits_before_running_mutants(
         tmp_path, monkeypatch, changed_input, selected
     ):
+        from pytest_leela.engine import BaselineFailure, Engine
         from pytest_leela.engine import run_tests_for_mutant
 
         monkeypatch.setattr(sys, "dont_write_bytecode", False)
@@ -1241,6 +1283,7 @@ def describe_Engine_check_baseline():
         return session
 
     def it_runs_the_sorted_union_of_all_mutants_tests_unmutated():
+        from pytest_leela.engine import Engine
         scope = ProjectModuleScope("/p")
         with patch(
             "pytest_leela.engine.run_baseline", return_value=_clean_session()
@@ -1254,6 +1297,7 @@ def describe_Engine_check_baseline():
         )
 
     def it_runs_the_whole_test_dir_when_any_mutant_has_no_test_ids():
+        from pytest_leela.engine import Engine
         with patch(
             "pytest_leela.engine.run_baseline", return_value=_clean_session()
         ) as mock_run:
@@ -1265,6 +1309,7 @@ def describe_Engine_check_baseline():
 
     def it_names_every_failing_test_from_a_real_run(tmp_path, monkeypatch):
         """No ``-x``: both failures are reported, not just the first."""
+        from pytest_leela.engine import BaselineFailure, Engine
         test_dir = tmp_path / "bl_two_tests"
         test_dir.mkdir()
         (test_dir / "test_bl_two.py").write_text(
@@ -1285,6 +1330,7 @@ def describe_Engine_check_baseline():
         assert "bl_two_tests/test_bl_two.py::test_c_fails);" in str(excinfo.value)
 
     def it_reports_the_error_reason_from_a_real_run(tmp_path, monkeypatch):
+        from pytest_leela.engine import BaselineFailure, Engine
         test_dir = tmp_path / "bl_empty_dir"
         test_dir.mkdir()
         monkeypatch.chdir(tmp_path)
@@ -1297,6 +1343,7 @@ def describe_Engine_check_baseline():
             )
 
     def it_returns_quietly_for_a_clean_real_run(tmp_path, monkeypatch):
+        from pytest_leela.engine import Engine
         test_dir = tmp_path / "bl_ok"
         test_dir.mkdir()
         (test_dir / "test_ok.py").write_text("def test_ok():\n    pass\n")
@@ -1311,6 +1358,7 @@ def describe_Engine_check_baseline():
 
     def it_never_installs_an_import_hook(tmp_path, monkeypatch):
         """The baseline cannot mutate: no MutatingFinder is ever on meta_path."""
+        from pytest_leela.engine import Engine
         test_dir = tmp_path / "bl_hook"
         test_dir.mkdir()
         (test_dir / "test_hook.py").write_text(
@@ -1343,23 +1391,28 @@ def describe_Engine_tests_for():
         return Mutant(point=point, replacement_op="Sub", mutant_id=0)
 
     def it_returns_sorted_covering_tests():
+        from pytest_leela.engine import Engine
         cov = CoverageMap()
         cov.add("/p/m.py", 3, "t::b")
         cov.add("/p/m.py", 3, "t::a")
         assert Engine._tests_for(_mutant(), cov, ["t::z"]) == ["t::a", "t::b"]
 
     def it_falls_back_to_session_tests_for_an_uncovered_line():
+        from pytest_leela.engine import Engine
         assert Engine._tests_for(_mutant(), CoverageMap(), ["t::z"]) == ["t::z"]
 
     def it_falls_back_to_session_tests_without_a_coverage_map():
+        from pytest_leela.engine import Engine
         assert Engine._tests_for(_mutant(), None, ["t::z"]) == ["t::z"]
 
     def it_returns_none_with_neither():
+        from pytest_leela.engine import Engine
         assert Engine._tests_for(_mutant(), None, None) is None
 
 
 def describe_Engine_run_scope():
     def it_builds_one_scope_and_hands_it_to_every_mutant(tmp_path, monkeypatch):
+        from pytest_leela.engine import Engine
         target, test_dir = _write_project(
             tmp_path,
             monkeypatch,
