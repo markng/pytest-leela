@@ -121,8 +121,10 @@ def _result_evidence(plan: Plan, index: int, path: Path) -> dict[str, object]:
         outcomes = {"killed": 0, "survived": 0, "timeout": 0, "error": 0}
         for i, line in zip(expected, lines, strict=True):
             row = json.loads(line)
-            if (not isinstance(row, dict) or set(row) != {"schema_version", "mutant_id", "file_path", "module_name", "lineno",
+            if (not isinstance(row, dict) or set(row) - {"assertion_backed"} != {"schema_version", "mutant_id", "file_path", "module_name", "lineno",
                 "col_offset", "original_op", "replacement_op", "verdict", "wall_time_seconds"}
+                or ("assertion_backed" in row and (row["assertion_backed"] is not True
+                    or row["schema_version"] != 2 or row["verdict"] != "killed"))
                 or type(row["schema_version"]) is not int or row["schema_version"] not in (1, 2)
                 or any(type(row[k]) is not int for k in ("mutant_id", "lineno", "col_offset"))
                 or not isinstance(row["file_path"], str) or not isinstance(row["verdict"], str)
