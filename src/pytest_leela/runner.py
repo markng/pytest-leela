@@ -53,6 +53,7 @@ from pytest_leela.import_hook import (
 )
 from pytest_leela.models import Mutant, MutantResult
 from pytest_leela.celery_state import refresh_celery_tasks
+from pytest_leela.django_state import refresh_django_signals
 
 # Pre-cache Django's clear_url_caches at import time.  Doing the import
 # inside _clear_framework_caches() is fragile: during self-mutation the
@@ -691,6 +692,7 @@ class InnerSession:
         self.exit_code: int = pytest.ExitCode.OK
         self.crash: str | None = None
         self.elapsed = 0.0
+        self._signal_reloader: Any = None
 
     @property
     def import_errors(self) -> list[str]:
@@ -740,7 +742,11 @@ class InnerSession:
         if modules is None:
             modules = self.scope.module_names()
         modules = modules | frozenset(self._target_module_names())
-        with refresh_celery_tasks(modules, self.scope.contains):
+        with (
+            refresh_celery_tasks(modules, self.scope.contains),
+            refresh_django_signals(modules, self.scope.contains) as signal_reloader,
+        ):
+            self._signal_reloader = signal_reloader
             self._run_evicted()
         self.elapsed = time.monotonic() - start
         return self
@@ -799,6 +805,8 @@ class InnerSession:
             timer.start()
 
         plugins: list[Any] = [self.collector]
+        if self._signal_reloader is not None:
+            plugins.append(self._signal_reloader)
         if timer is not None:
             plugins.append(_TimeoutPlugin(self.timed_out))
         if self.finder is not None:

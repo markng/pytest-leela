@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Refresh Django model-signal registrations owned by reloaded project modules
+  during in-process runs, preventing duplicate baseline deliveries and stale
+  receiver bodies masking mutations. Restore the caller's registrations after
+  each run, without repeating app startup or changing unrelated receivers.
+
 ## 0.26.4 — 2026-12-11
 
 ### Fixed
