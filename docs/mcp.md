@@ -1,7 +1,7 @@
 # Local mutation feedback
 
 
-## Opt-in local read-only MCP (experimental; not the 0.26.1 release)
+## Opt-in local read-only MCP (experimental; not a released package contract)
 
 Nothing starts by default. From the reviewed feature checkout, install into
 your trusted project environment: `python -m pip install '.[mcp]'`. For a built
@@ -125,8 +125,8 @@ protection against same-user malicious concurrent filesystem changes.
 
 ## Verification and companion CI
 
-All new/touched examples use pytest-describe. The independently authored fixture
-bundle from proof ticket `1b071f43`, exact revision `5f85675`, is included unchanged
+All new/touched examples use pytest-describe. The shipped #127 live-feedback
+example at main `bae43300` is preserved unchanged
 under `examples/leela_synthetic/` and `tests/leela/describe_synthetic_mcp.py`.
 These are compatibility inputs, not the production server or a second watcher.
 The production tests reuse its fixture and record factory.

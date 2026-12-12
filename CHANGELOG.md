@@ -1,6 +1,36 @@
 # Changelog
 
-## 0.26.1 — Unreleased
+## 0.26.4 — 2026-12-11
+
+### Fixed
+
+- Restore distribution discovery after in-process pytest sessions first import
+  `importlib_metadata`, so repeated sessions still discover pytest-describe's
+  nested examples. Preserve the caller's preloaded discovery state. (#125)
+
+### Verification
+
+- Characterize nested, parametrized pytest-describe selection and private
+  aliases for imported production functions; defaults are unchanged. (#124)
+
+## 0.26.3 — 2026-12-11
+
+### Fixed
+
+- Select the tests that execute a multiline conditional’s guard even when the
+  guard is below the expression’s first line. This avoids reporting a false
+  survivor when an omitted test would catch the mutation. (#122)
+
+## 0.26.2 — 2026-12-10
+
+### Fixed
+
+- Preserve intentionally retained Django registry modules and the modules their
+  package ancestors reference during in-process pytest runs. This prevents false
+  failures caused by loading a second copy of a class used by the unchanged
+  baseline. (#115)
+
+## 0.26.1 — 2026-12-09
 
 ### Fixed
 
