@@ -1,0 +1,4 @@
+17b6ba67b21c1f64a42a6c5cb7379fd1ab30a2370620cf2fad8c78dae1ad9968  venv/public-cf/pyproject.toml
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  venv/public-cf/src/cf_subprocess/__init__.py
+33d1034062689e9de3ae9c740fc7c034990fa9d5c286dcb364dd45be95de161d  venv/public-cf/src/cf_subprocess/cli.py
+fb00e4e7cbb33ad8a17bb2bc313df5ec3d2b1d1cdbd392d0504d62436ebe9484  venv/public-cf/tests/test_cli.py
