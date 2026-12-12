@@ -441,3 +441,39 @@ def find_mutation_points_in_file(file_path: str) -> list[MutationPoint]:
     source = path.read_text()
     module_name = path.stem
     return find_mutation_points(source, file_path, module_name)
+
+
+def import_time_positions(source: str) -> set[tuple[int, int]]:
+    """Locations whose execution belongs to module initialization.
+
+    Import coverage records *who imported first*, not all consumers of the
+    initialized state. Function bodies are deferred, but their decorators,
+    defaults and annotations execute in the enclosing scope. Class bodies
+    execute immediately. Treat generator expressions conservatively here.
+    """
+    positions: set[tuple[int, int]] = set()
+
+    class Visitor(ast.NodeVisitor):
+        def generic_visit(self, node: ast.AST) -> None:
+            if isinstance(node, (ast.expr, ast.stmt)):
+                positions.add((node.lineno, node.col_offset))
+            super().generic_visit(node)
+
+        def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+            positions.add((node.lineno, node.col_offset))
+            for decorator in node.decorator_list:
+                self.visit(decorator)
+            self.visit(node.args)
+            if node.returns is not None:
+                self.visit(node.returns)
+            for parameter in node.type_params:
+                self.visit(parameter)
+
+        visit_AsyncFunctionDef = visit_FunctionDef
+
+        def visit_Lambda(self, node: ast.Lambda) -> None:
+            positions.add((node.lineno, node.col_offset))
+            self.visit(node.args)
+
+    Visitor().visit(ast.parse(source))
+    return positions
