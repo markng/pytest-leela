@@ -10,7 +10,6 @@ import sys
 import pytest
 
 from pytest_leela.ast_analysis import import_time_positions
-from pytest_leela.engine import Engine
 from pytest_leela.models import CoverageMap, Mutant, MutationPoint
 
 FIXTURE = Path(__file__).parent / "fixtures" / "lazy_import_logger"
@@ -56,6 +55,7 @@ def outer():
 def describe_import_time_test_selection():
     @pytest.mark.parametrize("selected", [[DELEGATE, EMIT], [EMIT], None])
     def it_uses_the_session_selection_not_the_first_importer(selected):
+        from pytest_leela.engine import Engine
         point = MutationPoint("toy.py", "toy", 3, 9, "Assign", "assignment", None)
         mutant = Mutant(point, "rhs_to_none", 0)
         coverage = CoverageMap()

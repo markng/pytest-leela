@@ -4,7 +4,6 @@ from dataclasses import replace
 import pytest
 
 from pytest_leela.ast_analysis import find_mutation_points
-from pytest_leela.engine import Engine
 from pytest_leela.models import CoverageMap, Mutant, MutationPoint
 
 
@@ -16,6 +15,7 @@ def describe_multiline_conditional_selection():
 
     @pytest.mark.parametrize("replacement", ["always_true", "always_false", "swap_branches"])
     def it_includes_guard_and_branch_tests_in_sorted_order(point, replacement):
+        from pytest_leela.engine import Engine
         coverage = CoverageMap()
         coverage.add("calc.py", 4, "z_true")
         coverage.add("calc.py", 5, "a_false")
@@ -27,6 +27,7 @@ def describe_multiline_conditional_selection():
         assert Engine._covering_tests(mutant, coverage) == {"a_false", "z_true"}
 
     def it_selects_a_later_guard_without_first_line_coverage(point):
+        from pytest_leela.engine import Engine
         coverage = CoverageMap()
         coverage.add("calc.py", 5, "guard")
         assert Engine._tests_for(Mutant(point, "always_true", 1), coverage,
@@ -35,10 +36,12 @@ def describe_multiline_conditional_selection():
     @pytest.mark.parametrize("coverage", [None, CoverageMap()])
     @pytest.mark.parametrize("fallback", [None, ["session_b", "session_a"]])
     def it_preserves_the_no_coverage_fallback(point, coverage, fallback):
+        from pytest_leela.engine import Engine
         assert Engine._tests_for(Mutant(point, "always_true", 1), coverage, fallback) is fallback
 
     @pytest.mark.parametrize("changes", [{"end_lineno": None}, {"node_type": "BinOp"}])
     def it_keeps_legacy_and_other_node_attribution(point, changes):
+        from pytest_leela.engine import Engine
         coverage = CoverageMap()
         coverage.add("calc.py", 4, "start")
         coverage.add("calc.py", 5, "later")
@@ -53,6 +56,7 @@ def describe_multiline_conditional_selection():
         assert (point.col_offset, point.end_col_offset) == (8, 17)
 
     def it_selects_both_real_traced_keyword_expression_paths(tmp_path):
+        from pytest_leela.engine import Engine
         from pytest_leela.coverage_tracker import _LineTracer
 
         path = str(tmp_path / "calc.py")

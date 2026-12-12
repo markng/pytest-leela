@@ -10,7 +10,6 @@ from unittest.mock import patch
 
 import pytest
 
-from pytest_leela.engine import Engine
 from pytest_leela.models import Mutant, MutantTiming, MutationPoint
 from pytest_leela.mutant_events import write_mutant_event
 from pytest_leela.runner import InnerSession, ProjectModuleScope
@@ -39,44 +38,46 @@ def test_deadline_preserves_observed_call_failure(observed_failure, crash):
         assert result.test_ids_run == [result.killing_test]
 
 
-@pytest.mark.parametrize("observe", [False, True])
-@pytest.mark.parametrize("outcome", ["timeout", "assertion", "assertion_then_timeout"])
-def test_engine_observation_does_not_change_results(tmp_path, observe, outcome):
-    target = tmp_path / "subject.py"
-    target.write_text("def value():\n    return True\n")
-    nodeid = "test_subject.py::test_value"
-    events = []
+def describe_engine_timeout_observation():
+    @pytest.mark.parametrize("observe", [False, True])
+    @pytest.mark.parametrize("outcome", ["timeout", "assertion", "assertion_then_timeout"])
+    def it_does_not_change_results(tmp_path, observe, outcome):
+        from pytest_leela.engine import Engine
+        target = tmp_path / "subject.py"
+        target.write_text("def value():\n    return True\n")
+        nodeid = "test_subject.py::test_value"
+        events = []
 
-    def run_pytest(session):
-        session.collector.total = 1
-        if outcome != "timeout":
-            session.collector.failed.append(nodeid)
-        if outcome != "assertion":
-            session.timed_out.set()
+        def run_pytest(session):
+            session.collector.total = 1
+            if outcome != "timeout":
+                session.collector.failed.append(nodeid)
+            if outcome != "assertion":
+                session.timed_out.set()
 
-    with (
-        patch.object(Engine, "_check_baseline"),
-        patch.object(InnerSession, "_run_pytest", run_pytest),
-    ):
-        run = Engine(use_coverage=False).run(
-            [str(target)], test_node_ids=[nodeid],
-            on_mutant_timing=events.append if observe else None,
-        )
-    result, = run.results
-    assert result.killed and result.error is None
-    assert run.killed == 1 and run.mutation_score == 100
-    assert result.killing_test == ("<timeout>" if outcome == "timeout" else nodeid)
-    if not observe:
-        assert events == [] and result.wall_time_seconds is None
-        return
-    timing, = events
-    assert timing.status == "killed"  # Existing observer/scoring contract.
-    assert timing.timed_out == (outcome == "timeout")
-    stream = io.StringIO()
-    write_mutant_event(stream, timing)
-    row = json.loads(stream.getvalue())
-    assert row["verdict"] == ("timeout" if outcome == "timeout" else "killed")
-    assert row["wall_time_seconds"] == result.wall_time_seconds
+        with (
+            patch.object(Engine, "_check_baseline"),
+            patch.object(InnerSession, "_run_pytest", run_pytest),
+        ):
+            run = Engine(use_coverage=False).run(
+                [str(target)], test_node_ids=[nodeid],
+                on_mutant_timing=events.append if observe else None,
+            )
+        result, = run.results
+        assert result.killed and result.error is None
+        assert run.killed == 1 and run.mutation_score == 100
+        assert result.killing_test == ("<timeout>" if outcome == "timeout" else nodeid)
+        if not observe:
+            assert events == [] and result.wall_time_seconds is None
+            return
+        timing, = events
+        assert timing.status == "killed"  # Existing observer/scoring contract.
+        assert timing.timed_out == (outcome == "timeout")
+        stream = io.StringIO()
+        write_mutant_event(stream, timing)
+        row = json.loads(stream.getvalue())
+        assert row["verdict"] == ("timeout" if outcome == "timeout" else "killed")
+        assert row["wall_time_seconds"] == result.wall_time_seconds
 
 
 @pytest.mark.parametrize("verdict", ["killed", "survived", "error", "timeout"])
