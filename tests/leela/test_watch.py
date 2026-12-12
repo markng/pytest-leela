@@ -227,8 +227,15 @@ def describe_local_watch_storage():
         assert directory.stat().st_mode & 0o777 == 0o700
         for _ in range(2):
             fd = _lock(directory / "lock")
-            assert (directory / "lock").stat().st_mode & 0o777 == 0o600
-            os.close(fd)
+            # bool is an int subclass accepted by os.close: a negated return
+            # would close stdin, then stdout after the next open reuses fd 0.
+            # Check ownership before giving the result to any descriptor API.
+            assert type(fd) is int
+            try:
+                assert os.fstat(fd) == (directory / "lock").stat()
+                assert (directory / "lock").stat().st_mode & 0o777 == 0o600
+            finally:
+                os.close(fd)
 
     def it_rejects_shared_storage_permissions(tmp_path):
         from pytest_leela.watch import _private_directory
