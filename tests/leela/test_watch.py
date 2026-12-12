@@ -237,6 +237,42 @@ def describe_local_watch_storage():
             finally:
                 os.close(fd)
 
+    @pytest.mark.parametrize("invalid", ["mode", "owner", "permissions", "links"])
+    def it_rejects_each_invalid_lock_invariant_and_closes_the_descriptor(monkeypatch, invalid):
+        import stat
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from pytest_leela import watch
+
+        # All other invariants remain valid, so each rejection is independent.
+        info = SimpleNamespace(st_mode=stat.S_IFREG | 0o600, st_uid=1000, st_nlink=1)
+        if invalid == "mode":
+            info.st_mode = stat.S_IFDIR | 0o600
+        elif invalid == "owner":
+            info.st_uid = 1001
+        elif invalid == "permissions":
+            info.st_mode |= 0o040
+        else:
+            info.st_nlink = 2
+        fd = 12345  # Synthetic only: never pass this to a real descriptor API.
+        opened = Mock(return_value=fd)
+        inspected = Mock(return_value=info)
+        closed = Mock()
+        monkeypatch.setattr(watch.os, "open", opened)
+        monkeypatch.setattr(watch.os, "fstat", inspected)
+        monkeypatch.setattr(watch.os, "close", closed)
+        monkeypatch.setattr(watch.os, "getuid", lambda: 1000)
+        path = Path("synthetic-lock")
+
+        with pytest.raises(ValueError, match="watch lock must be a private, owned regular file"):
+            watch._lock(path)
+
+        opened.assert_called_once_with(
+            path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600,
+        )
+        inspected.assert_called_once_with(fd)
+        closed.assert_called_once_with(fd)
+
     def it_rejects_shared_storage_permissions(tmp_path):
         from pytest_leela.watch import _private_directory
 
