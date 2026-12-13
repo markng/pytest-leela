@@ -110,7 +110,41 @@ pytest --leela --target src --leela-jsonl /tmp/leela-events-unique.jsonl
 cat /tmp/leela-events-unique.jsonl
 ```
 
-The MCP surface has one fixed JSON resource and subscriptions only: no tools,
+### Optional: missing lines and branches
+
+When your project already runs pytest with pytest-cov, wrap that same **clean**
+test command to capture an additional snapshot. This is not a mutation run;
+omit mutant options. The wrapper runs pytest once, writes only its private
+report and the named snapshot, and does not change your test or CI configuration.
+Supply `--source` for each source file or directory in the report scope and
+`--watch` for relevant test paths and configuration. Paths are relative to the
+checkout. Choose a dedicated snapshot path; each capture replaces that snapshot.
+Do not use the same output for concurrent captures.
+
+```bash
+python -m pytest_leela.mcp_coverage --checkout "$ROOT" --source src --watch tests \
+  --output "$EVENTS/coverage-snapshot.json" -- \
+  --cov=src --cov-branch '--cov-report=json:{coverage_json}'
+```
+
+Keep the literal `{coverage_json}` destination in the existing pytest-cov
+arguments (replace any other JSON report destination for this run). The reader
+does not install pytest-cov, rerun tests, or open a network listener. Add
+`"--coverage-snapshot", "/absolute/path/to/coverage-snapshot.json"` to the MCP
+client arguments. Read or subscribe to `leela://coverage/status`; it is separate
+from `leela://mutation/status` and available before the mutation watcher starts.
+
+A ready snapshot reports checkout-relative files with `missing_lines` and
+`missing_branches` (source/destination line pairs as reported by coverage.py;
+a negative destination identifies an exit). If branch measurement was omitted,
+`branch_coverage` is false and `missing_branches` is null, not zero.
+`unmeasured_files` lists source files in scope absent from the report. Missing,
+invalid, or failed reports are unavailable, not full coverage. Edits to the
+configured source/watch paths or a different active watcher revision invalidate
+the snapshot. The resource is only as complete as the chosen test and source
+scope. Missing coverage is not a mutant survivor, a timeout, or a slow kill.
+
+The MCP surface has fixed read-only JSON resources and subscriptions only: no tools,
 commands, project imports, HTTP transport, credentials, public listeners, source
 writes or client-selected filesystem paths. Run only on trusted local artifacts
 with ordinary user permissions. It is not a sandbox against malicious same-user
