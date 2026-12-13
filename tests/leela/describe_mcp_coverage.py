@@ -124,3 +124,78 @@ def describe_coverage_stdio():
                     await client.unsubscribe_resource(MUTATION_URI)
 
         asyncio.run(run())
+
+
+def describe_coverage_generation_regressions():
+    @pytest.mark.parametrize("name", ["subject.py", "pytest.ini", "describe_subject.py"])
+    def it_invalidates_deleted_source_config_and_test_files(clean_project, name):
+        coverage = CoverageStatus(clean_project, capture(clean_project))
+        (clean_project / name).unlink()
+        snapshot = coverage.snapshot()
+        assert snapshot["state"] == "stale"
+        assert snapshot["files"] == {}
+
+    def it_lists_unmeasured_sources_instead_of_claiming_full_coverage(clean_project, monkeypatch):
+        from pytest_leela.mcp_coverage import _publish
+        monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+        (clean_project / "unmeasured.py").write_text("value = 1\n")
+        artifact = clean_project / "coverage-snapshot.json"
+        assert _publish(clean_project, artifact, ["subject.py", "unmeasured.py"],
+                        ["describe_subject.py", "pytest.ini"], [
+                            "-q", "-p", "pytest_describe.plugin", "-p", "pytest_cov.plugin",
+                            "--cov=subject", "--cov-branch",
+                            "--cov-report=json:{coverage_json}", "describe_subject.py",
+                        ]) == 0
+        snapshot = CoverageStatus(clean_project, artifact).snapshot()
+        assert snapshot["state"] == "ready"
+        assert snapshot["unmeasured_files"] == ["unmeasured.py"]
+        assert "unmeasured.py" not in snapshot["files"]
+
+    def it_does_not_reuse_a_successful_report_after_failed_tests(clean_project, monkeypatch):
+        from pytest_leela.mcp_coverage import _publish
+        artifact = capture(clean_project)
+        (clean_project / "describe_subject.py").write_text(CHECK.replace(
+            '== "yes"', '== "wrong"'))
+        monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+        assert _publish(clean_project, artifact, ["subject.py"],
+                        ["describe_subject.py"], [
+                            "-q", "-p", "pytest_describe.plugin", "-p", "pytest_cov.plugin",
+                            "--cov=subject", "--cov-report=json:{coverage_json}",
+                            "describe_subject.py",
+                        ]) == 1
+        snapshot = CoverageStatus(clean_project, artifact).snapshot()
+        assert snapshot["state"] == "unavailable"
+        assert snapshot["files"] == {}
+
+    def it_rejects_coverage_from_an_obsolete_active_mutation_revision(clean_project):
+        import fcntl
+        artifact = capture(clean_project)
+        journal = clean_project / "watch.jsonl"
+        journal.write_text(json.dumps({
+            "watch": "running", "run_id": "a" * 32, "revision": "1" * 40,
+        }) + "\n")
+
+        async def run():
+            params = StdioServerParameters(command=sys.executable, args=[
+                "-m", "pytest_leela.mcp", "--checkout", str(clean_project),
+                "--status", str(journal), "--events-dir", str(clean_project),
+                "--coverage-snapshot", str(artifact),
+            ])
+            async with stdio_client(params) as (reader, writer):
+                async with ClientSession(reader, writer) as client:
+                    await client.initialize()
+
+                    async def snapshot(uri):
+                        return json.loads((await client.read_resource(uri)).contents[0].text)
+
+                    mutation = await snapshot(MUTATION_URI)
+                    assert mutation["state"] == "running"
+                    assert mutation["identity"]["revision"] == "1" * 40
+                    coverage = await snapshot(URI)
+                    assert coverage["state"] == "stale"
+                    assert coverage["files"] == {}
+                    assert await snapshot(MUTATION_URI) == mutation
+
+        with (clean_project / "lock").open("wb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            asyncio.run(run())

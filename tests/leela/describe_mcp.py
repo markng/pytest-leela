@@ -83,7 +83,7 @@ def describe_status_seam():
 
 
 def describe_production_stdio():
-    def it_reads_real_early_feedback_reconnects_and_never_executes_client_commands(seam):
+    def it_matches_standalone_cli_to_real_early_feedback_and_reconnects_without_execution(seam):
         reader, status, path = seam
         notices = []
 
@@ -131,6 +131,14 @@ def describe_production_stdio():
                                         break
                                     await asyncio.sleep(.02)
                             assert process.poll() is None
+                            cli = subprocess.run(
+                                [sys.executable, *params.args, "--once"],
+                                cwd=reader.checkout, capture_output=True, text=True,
+                                timeout=10, check=True,
+                            )
+                            assert not cli.stderr
+                            assert json.loads(cli.stdout) == early
+                            assert not (reader.checkout / "release").exists()
                             assert [e["signal"] for e in early["events"]] == ["survived", "slow_kill"]
                             assert [e["verdict"] for e in early["events"]] == ["survived", "killed"]
                             assert early["events"][1]["assertion_backed"] is True

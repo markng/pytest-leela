@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+from importlib.machinery import PathFinder
 import importlib.util
 import math
 import ntpath  # noqa: F401 — keep in sys.modules (see engine.py comment)
@@ -155,13 +156,6 @@ class ProjectModuleScope:
             and not name.startswith(_KEEP_PREFIXES)
         }
         pinned = _referenced_closure(_django_registry_module_names(), project)
-        # A cached child is not reattached when its evicted parent is imported
-        # again. Keep ancestors of the entire closure, but do not traverse their
-        # namespaces: package attributes also reference ordinary mutable siblings.
-        for name in tuple(pinned):
-            components = name.split(".")
-            for length in range(1, len(components)):
-                pinned.add(".".join(components[:length]))
         return frozenset(project - pinned)
 
 
@@ -200,7 +194,7 @@ def _package_reference_names(module: types.ModuleType) -> set[str] | None:
 
 
 def _referenced_closure(roots: frozenset[str], candidates: set[str]) -> set[str]:
-    """*roots* plus every candidate module they reference, transitively.
+    """*roots* plus candidate references and package ancestors, transitively.
 
     A module references another when its namespace holds that module or an
     object (class, function) whose ``__module__`` names it. Automatically
@@ -215,6 +209,15 @@ def _referenced_closure(roots: frozenset[str], candidates: set[str]) -> set[str]
         if module_name in expanded:
             continue
         expanded.add(module_name)
+        # Cached children are not reattached after a parent is re-imported.
+        # Ancestors also retain intentional imports, so expand them in this
+        # same closure, applying the package cache-link filter below.
+        components = module_name.split(".")
+        for length in range(1, len(components)):
+            ancestor = ".".join(components[:length])
+            if ancestor in candidates:
+                pinned.add(ancestor)
+                frontier.append(ancestor)
         module = sys.modules[module_name]
         reference_names = _package_reference_names(module)
         for binding, value in list(vars(module).items()):
@@ -779,6 +782,12 @@ class InnerSession:
         # with ``and`` → ``or``) can mass-evict stdlib modules.  We must
         # restore them after each inner run.
         saved_meta_path = sys.meta_path[:]
+        # importlib_metadata's first import deletes this classmethod while
+        # installing its own distribution finder. Restoring only meta_path
+        # removes that finder but otherwise leaves plugin discovery disabled.
+        # Preserve the raw descriptor (not a newly bound method), including
+        # its absence when the backport was already imported by the caller.
+        saved_distribution_finder = vars(PathFinder).get("find_distributions")
         saved_modules = dict(sys.modules)
 
         # Set up per-mutant timeout to prevent infinite loops from
@@ -826,6 +835,8 @@ class InnerSession:
             # includes our MutatingFinder + the outer session's hooks,
             # so outer state is preserved.
             sys.meta_path[:] = saved_meta_path
+            if saved_distribution_finder is not None:
+                setattr(PathFinder, "find_distributions", saved_distribution_finder)
 
             # Restore any modules evicted during the inner run (e.g. by
             # mutated cleanup code).  Then remove project modules that the

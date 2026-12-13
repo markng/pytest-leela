@@ -13,6 +13,27 @@ from mcp.client.stdio import stdio_client
 from examples.leela_synthetic.fixture import prepare
 
 
+def _stop_watcher(watch):
+    """Reap an exited producer without masking its startup failure."""
+    try:
+        os.killpg(watch.pid, signal.SIGINT)
+    except ProcessLookupError:
+        pass
+    watch.wait(timeout=5)
+
+
+def describe_watcher_cleanup():
+    def it_preserves_the_original_failure_when_the_producer_already_exited():
+        watch = subprocess.Popen([sys.executable, "-c", "raise SystemExit(4)"],
+                                 start_new_session=True)
+        assert watch.wait(timeout=5) == 4
+        with pytest.raises(AssertionError, match="watcher startup failed"):
+            try:
+                assert watch.poll() is None, "watcher startup failed"
+            finally:
+                _stop_watcher(watch)
+        assert watch.returncode == 4
+
 
 def describe_existing_watcher_integration():
     @pytest.mark.skipif(
@@ -72,8 +93,7 @@ def describe_existing_watcher_integration():
                             assert early['identity']['checkout'] == str(ROOT)
                             assert (ROOT/'slow-behavior-failed').exists()
                 finally:
-                    os.killpg(watch.pid, signal.SIGINT)
-                    watch.wait(timeout=5)
+                    _stop_watcher(watch)
             print('Real regular pytest --leela-watch + installed stdio/CLI proof passed')
 
         asyncio.run(check())

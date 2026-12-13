@@ -25,6 +25,23 @@ mixin). The trade-off: if a model or admin module imports a function from your t
 module level, calls through that reference run the unmutated code, which shows up as a
 survivor, never as a fake kill.
 
+### Repeated Django sessions with `--reuse-db`
+
+pytest-django 4.14.0 skips database teardown with `--reuse-db`, leaving Django's
+live database NAME set to the last test name. In repeated in-process pytest
+sessions, a derived name can therefore grow (`test_`, `test_test_`, ...),
+eventually exceeding PostgreSQL's 63-byte identifier limit. This also happens
+with direct repeated `pytest.main()` calls without Leela loaded.
+
+The smallest effective workaround is a short, dedicated explicit
+`DATABASES[alias]["TEST"]["NAME"]` in test settings, leaving room for parallel
+worker suffixes. Never use a production database name. Fresh database runs
+also restore NAME but lose reuse. An embedding caller can instead close the
+test connection and restore both settings and connection NAME in `finally`.
+See the [synthetic comparison and exact lifecycle owner](
+investigations/a9b31d3e-django-test-database.md) for reproduction and limitations.
+This is separate from retained Django registry identity handling above.
+
 ### Installed packages are never reloaded
 
 Between mutants leela evicts the project's own modules so that mutated code is re-imported.
