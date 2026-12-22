@@ -1016,7 +1016,7 @@ def describe_LeelaPlugin():
             plugin.pytest_sessionfinish(session, exitstatus=0)
 
         # Engine was constructed with enabled_categories from config
-        mock_engine_cls.assert_called_once_with(enabled_categories=custom_operators)
+        mock_engine_cls.assert_called_once_with(enabled_categories=custom_operators, coarse_mode="off")
 
     def it_resolves_all_keyword_in_operators():
         """When config contains 'all', it should expand to ALL_OPERATORS."""
@@ -1055,7 +1055,7 @@ def describe_LeelaPlugin():
             plugin.pytest_sessionfinish(session, exitstatus=0)
 
         # Engine was constructed with ALL_OPERATORS (expanded from "all")
-        mock_engine_cls.assert_called_once_with(enabled_categories=ALL_OPERATORS)
+        mock_engine_cls.assert_called_once_with(enabled_categories=ALL_OPERATORS, coarse_mode="off")
 
     def it_applies_exclude_patterns_from_config():
         """Files matching exclude patterns should be filtered out before engine."""

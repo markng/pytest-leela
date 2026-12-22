@@ -281,6 +281,8 @@ def _build_report_data(result: RunResult) -> dict[str, Any]:
             "total_mutants": result.total_mutants,
             "mutants_tested": result.mutants_tested,
             "mutants_pruned": result.mutants_pruned,
+            "deferred": len(result.deferred),
+            "complete": result.complete,
             "killed": counts["killed"],
             "timeouts": counts["timeout"],
             "survived": len(result.survived),
@@ -985,6 +987,9 @@ window.LEELA_DATA = {json_data};
         if (summary.survived === 0) sc.style.color = "#a6e3a1";
         var ec = document.getElementById("error-count");
         ec.textContent = summary.errors > 0 ? summary.errors + " errors (not scored)" : "";
+        if (summary.deferred > 0) {{
+            ec.textContent += " INCOMPLETE: " + summary.deferred + " deferred/untested fines; observed score only";
+        }}
         if (summary.timeouts > 0) {{
             ec.textContent += (ec.textContent ? "; " : "") + "timeouts excluded from displayed score";
         }}

@@ -161,6 +161,13 @@ class RunResult:
     enrichment_stats: EnrichmentStats = field(default_factory=EnrichmentStats)
     diff_base: str | None = None  # --diff ref that was active, or None for full run
 
+    # Deliberately not MutantResults: no runner verdict exists for deferred work.
+    deferred: list[Mutant] = field(default_factory=list)
+
+    @property
+    def complete(self) -> bool:
+        return not self.deferred and self.mutants_tested + self.mutants_pruned == self.total_mutants
+
     @property
     def killed(self) -> int:
         return sum(1 for r in self.results if r.killed)
