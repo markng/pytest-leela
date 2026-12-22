@@ -288,6 +288,7 @@ class Engine:
                 on_mutant_timing(MutantTiming(
                     mutant, result.status, elapsed, error=result.error,
                     timed_out=result.killed and result.killing_test == "<timeout>",
+                    assertion_backed=result.assertion_backed,
                 ))
             if hints is not None:
                 hints.record(key, result.verified_killing_test if result.killed else None)
