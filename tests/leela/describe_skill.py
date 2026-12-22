@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from pytest_leela.plugin import pytest_cmdline_main
 from pytest_leela.skill import SKILL_MARKDOWN
 
 
@@ -34,6 +33,7 @@ def describe_skill_option():
 
     @pytest.mark.parametrize("requested", [False, True])
     def it_only_handles_the_skill_mode_when_selected(capsys, requested):
+        from pytest_leela.plugin import pytest_cmdline_main
         def getoption(name, default=None):
             assert name == "skill"
             return requested

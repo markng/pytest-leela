@@ -1,0 +1,19 @@
+import importlib
+from unittest.mock import Mock
+
+from entry import run
+
+
+def describe_entry():
+    def it_delegates(monkeypatch):
+        emit = Mock()
+        monkeypatch.setattr("toy.emit", emit)
+        run()
+        emit.assert_called_once_with()
+
+
+def describe_emission():
+    def it_emits_an_exception_record(caplog):
+        module = importlib.import_module("toy")
+        module.emit()
+        assert "Synthetic event 7" in caplog.text

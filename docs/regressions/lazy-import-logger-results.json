@@ -1,0 +1,127 @@
+{
+  "base_public_main": "6c23a26dbc5bb252e2f592148907038ca956ec6f",
+  "python": "3.13.18",
+  "pytest": "9.0.2",
+  "pytest-describe": "3.1.0",
+  "fixed_source_sha256": {
+    "src/pytest_leela/ast_analysis.py": "15a7b2b8040574d33222465aaf74a066e344b007f3494261bd1761715f832e36",
+    "src/pytest_leela/engine.py": "08aba065f5f4c0c0df6daa719f4fe3db19dae4d26a769d88d20b2d1a8989386e"
+  },
+  "native_replays": [
+    {
+      "stage": "before",
+      "scenario": "forward",
+      "event": {
+        "schema_version": 2,
+        "mutant_id": 0,
+        "file_path": "/work/.git/public-regression/toy.py",
+        "module_name": "toy",
+        "lineno": 3,
+        "col_offset": 9,
+        "original_op": "assignment",
+        "replacement_op": "rhs_to_none",
+        "verdict": "survived",
+        "wall_time_seconds": 0.04452325500005827
+      }
+    },
+    {
+      "stage": "before",
+      "scenario": "reversed",
+      "event": {
+        "schema_version": 2,
+        "mutant_id": 0,
+        "file_path": "/work/.git/public-regression/toy.py",
+        "module_name": "toy",
+        "lineno": 3,
+        "col_offset": 9,
+        "original_op": "assignment",
+        "replacement_op": "rhs_to_none",
+        "verdict": "killed",
+        "wall_time_seconds": 0.03946493299986287
+      }
+    },
+    {
+      "stage": "before",
+      "scenario": "alone",
+      "event": {
+        "schema_version": 2,
+        "mutant_id": 0,
+        "file_path": "/work/.git/public-regression/toy.py",
+        "module_name": "toy",
+        "lineno": 3,
+        "col_offset": 9,
+        "original_op": "assignment",
+        "replacement_op": "rhs_to_none",
+        "verdict": "killed",
+        "wall_time_seconds": 0.0395930900001531
+      }
+    },
+    {
+      "stage": "after",
+      "scenario": "forward",
+      "event": {
+        "schema_version": 2,
+        "mutant_id": 0,
+        "file_path": "/work/.git/public-regression/toy.py",
+        "module_name": "toy",
+        "lineno": 3,
+        "col_offset": 9,
+        "original_op": "assignment",
+        "replacement_op": "rhs_to_none",
+        "verdict": "killed",
+        "wall_time_seconds": 0.03894532499998604
+      }
+    },
+    {
+      "stage": "after",
+      "scenario": "reversed",
+      "event": {
+        "schema_version": 2,
+        "mutant_id": 0,
+        "file_path": "/work/.git/public-regression/toy.py",
+        "module_name": "toy",
+        "lineno": 3,
+        "col_offset": 9,
+        "original_op": "assignment",
+        "replacement_op": "rhs_to_none",
+        "verdict": "killed",
+        "wall_time_seconds": 0.04958581200003209
+      }
+    },
+    {
+      "stage": "after",
+      "scenario": "alone",
+      "event": {
+        "schema_version": 2,
+        "mutant_id": 0,
+        "file_path": "/work/.git/public-regression/toy.py",
+        "module_name": "toy",
+        "lineno": 3,
+        "col_offset": 9,
+        "original_op": "assignment",
+        "replacement_op": "rhs_to_none",
+        "verdict": "killed",
+        "wall_time_seconds": 0.04917402199998833
+      }
+    }
+  ],
+  "cold_control": {
+    "returncode": 1,
+    "error": "AttributeError"
+  },
+  "original_before_and_after": {
+    "returncode": 0,
+    "passed": 2
+  },
+  "validation": {
+    "batch_passed": 1906,
+    "batch_skipped": 28,
+    "collected": 1934,
+    "mypy": "passed",
+    "flake8_ci_selection": "passed",
+    "uv_lock_check": "passed",
+    "exact_full_pytest": "harness SIGTERM before completion",
+    "exact_self_check": "harness SIGTERM before completion",
+    "hosted_ci": "not run; no remote or credentials"
+  }
+}
