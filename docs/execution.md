@@ -50,6 +50,42 @@ Installed packages are left loaded, even when the virtualenv sits inside the pro
 `site.getusersitepackages()`, or a `site-packages` / `dist-packages` directory. Re-importing them
 would break C extensions such as numpy, which CPython can load only once per process.
 
+## Child process observation
+
+Leela's mutation hook lives in the current interpreter. An exec, spawn or
+forkserver child can load the original bytes from the same path; parent coverage,
+a source hash and a passing child assertion do not prove mutated child execution.
+An explicit fork can inherit mutated bindings, but this alone is not a general
+child execution contract. Leela never forces fork, including on Python 3.14.
+
+During each inner pytest session (collection, setup, call and teardown), Leela
+observes public process-launch audit events and scopes a delegating observer around
+`multiprocessing.process.BaseProcess.start`. The latter also observes warm
+forkservers and Python versions whose internal multiprocessing spawn path lacks
+a public launch audit event. The method is restored in `finally`. The audit hook
+is installed once and remains inert outside observation scopes; it retains only
+an event name, never command arguments, paths or environment values. Test-created
+threads are included. Forked copies cannot update the parent's observation.
+
+A launch **attempt** is enough to make an otherwise passing result unverified;
+there is no claim to know which child imported which module. This intentionally
+trades some genuine survivors for explicit, non-scoring errors. Direct assertion
+failures (including checked child failures) and existing timeout handling are
+unchanged. No source materialization, transport hook, isolation backend, new
+status, schema, execution option or deadline change is introduced.
+
+Limits: this is not a process sandbox or exhaustive child detector. Native
+extensions bypassing Python launch APIs, remote workers, processes launched
+before the session, retained references to the original multiprocessing start
+method, custom start implementations and later detached activity may be
+unobservable. Lack of a launch observation is not proof of child-free execution.
+Parent-only coverage selection also remains unchanged: child-only lines may have
+no covering tests and never reach the runner. These cases are separate from an
+explicitly selected, passing child test whose mutant attempt is now unscored.
+For behavior and accounting see [results](results.md#passing-tests-that-launch-children).
+The [public reproduction and validation](investigations/3be19bda/implementation.md)
+distinguishes the native result from the independently materialized cold oracle.
+
 ## Historical Python API
 
 The terminal, HTML and JSONL distinguish assertion kills from timeouts. The historical
