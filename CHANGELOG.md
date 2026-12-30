@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.26.5 — 2026-12-30
+
+### Fixed
+
+- Report passing tests that launch an observed child process as unscored
+  errors when the child’s mutation visibility cannot be verified. Previously
+  these attempts could appear as survivors. This may increase error counts
+  for suites that launch subprocesses. (#133)
+
 ## 0.26.4 — 2026-12-11
 
 ### Fixed
