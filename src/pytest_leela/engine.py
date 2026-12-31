@@ -135,6 +135,11 @@ class Engine:
         optimize_order: bool = False,
         order_hints: OrderHints | None = None,
         shard: Shard | None = None,
+        schedule: Callable[
+            [tuple[Mutant, ...], tuple[tuple[str, ...], ...], CoverageMap | None],
+            list[int],
+        ] | None = None,
+        promote: Callable[[int, tuple[int, ...]], list[int]] | None = None,
     ) -> RunResult:
         """Run mutants serially, optionally reporting complete runner-call timings."""
         start = time.monotonic()
@@ -244,7 +249,16 @@ class Engine:
 
         # 10. Run each mutant
         results: list[MutantResult] = []
-        for mutant, test_ids in zip(all_mutants, mutant_test_ids):
+        # Advisory indices only. Keep selectors, identities and results engine-owned.
+        indices = list(range(runnable))
+        if schedule is not None:
+            indices = checked_order(indices, schedule(
+                tuple(all_mutants), tuple(tuple(ids or ()) for ids in mutant_test_ids),
+                coverage_map,
+            ))
+        for position in range(runnable):
+            index = indices[position]
+            mutant, test_ids = all_mutants[index], mutant_test_ids[index]
             # Check memory limits
             if limits is not None and not is_memory_ok(limits):
                 if on_progress is not None:
@@ -292,6 +306,11 @@ class Engine:
             if hints is not None:
                 hints.record(key, result.verified_killing_test if result.killed else None)
             results.append(result)
+            if promote is not None and result.reporting_status == "survived":
+                remaining = indices[position + 1:]
+                indices[position + 1:] = checked_order(
+                    remaining, promote(index, tuple(remaining))
+                )
         else:
             if on_progress is not None:
                 on_progress(MutationProgress("done", len(results), runnable, total_pruned))
@@ -374,3 +393,10 @@ class Engine:
             f"tests do not pass with no mutation applied ({reason}); "
             "mutant results would be meaningless, so no mutants were run"
         )
+
+def checked_order(expected: list[int], proposed: list[int]) -> list[int]:
+    """Reject invalid permutations and detach from the caller's mutable list."""
+    order = list(proposed)
+    if any(type(i) is not int for i in order) or sorted(order) != sorted(expected):
+        return expected
+    return order
