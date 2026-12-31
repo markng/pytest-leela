@@ -8,8 +8,8 @@ Terminal, HTML and JSONL reports distinguish four verdicts:
 |---|---|---|
 | **killed** | A call-phase test failure, or a setup/teardown/collection/import failure confirmed by a passing clean control and recurrence of the same failure under the mutant | yes |
 | **timeout** | Runner deadline without an already recorded call-phase failure | no |
-| **survived** | Tests ran and all of them passed | yes |
-| **error** | No trustworthy verdict: an inconclusive setup/teardown/collection/import failure, pytest crash, deliberate skip/exit, abnormal exit without a test failure, or zero tests run (for example everything skipped). An inconclusive error may have zero **or positive** call-phase `tests_run` | no |
+| **survived** | Tests ran and all of them passed, with no child process launch observed during the attempt | yes |
+| **error** | No trustworthy verdict: an inconclusive setup/teardown/collection/import failure, pytest crash, deliberate skip/exit, abnormal exit without a test failure, zero tests run (for example everything skipped), or passing tests with unverified child mutation visibility. An inconclusive error may have zero **or positive** call-phase `tests_run` | no |
 
 The displayed score is `killed / (killed + survived)`; timeouts and errors are excluded.
 The [historical Python API](execution.md#historical-python-api) still counts
@@ -19,6 +19,25 @@ Errors are listed separately, with their
 reason, in the terminal report, the HTML report and the JSON output, and they fail the session
 unless `fail_on_error = false`. An error means leela could not tell whether your tests catch the
 mutant, so it is reported as neither a kill nor a survival.
+
+### Passing tests that launch children
+
+An otherwise passing mutation attempt that launches a process reports **error**
+with `child mutation visibility unverified`, not **survived**. The parent import
+hook does not prove what the child executed. This uses the existing non-scoring
+error status, existing report schemas and existing `fail_on_error` setting
+(default `true`); there is no new CLI mode. Tests run and their IDs remain in the
+result. Ordinary call failures, confirmed non-call failures, deadlines and earlier
+runner errors keep their existing handling.
+
+This policy is conservative: unrelated subprocesses, failed launch attempts,
+children that only consume mutated parent values, and even a cooperating child
+whose assertions pass cannot establish a survivor under this contract. A launch
+is not proof that the child missed the mutation, either. Leela does not yet verify
+child execution or propagate mutations. See [process observation and its limits](
+execution.md#child-process-observation) before interpreting these errors.
+
+### Failure confirmation
 
 The initial clean baseline proves only that the selected tests passed before mutation.
 A setup, teardown, collection or import failure without a call-phase failure is initially

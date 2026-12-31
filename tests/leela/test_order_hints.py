@@ -147,39 +147,43 @@ def test_priority_exactly_once_and_rest_stable(preferred, expected):
     assert [item.nodeid for item in items] == expected
 
 
-@pytest.mark.parametrize('preferred,ran', [
-    ('test_calc.py::test_kill', ['kill']),
-    ('test_calc.py::test_survive', ['survive', 'kill']),
-    ('test_calc.py::missing', ['survive', 'kill']),
-    ('test_calc.py::test_survive', ['survive']),
-])
-def test_real_hint_executes_or_falls_back_without_duplicates(tmp_path, monkeypatch, preferred, ran):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.syspath_prepend(str(tmp_path))
-    (tmp_path / 'pytest.ini').write_text('[pytest]\n')
-    (tmp_path / 'calc.py').write_text(SOURCE)
-    (tmp_path / 'test_calc.py').write_text('''
+def describe_real_order_hint():
+    # pytest 7 splits exact selectors on "::", even inside parameter IDs.
+    # Keep the values (real nodeids), but use replayable explicit IDs.
+    @pytest.mark.parametrize('preferred,ran', [
+        ('test_calc.py::describe_calc::it_kills', ['kill']),
+        ('test_calc.py::describe_calc::it_survives', ['survive', 'kill']),
+        ('test_calc.py::missing', ['survive', 'kill']),
+        ('test_calc.py::describe_calc::it_survives', ['survive']),
+    ], ids=['killer-first', 'killer-later', 'stale-hint', 'unselected-killer'])
+    def it_executes_or_falls_back_without_duplicates(tmp_path, monkeypatch, preferred, ran):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.syspath_prepend(str(tmp_path))
+        (tmp_path / 'pytest.ini').write_text('[pytest]\n')
+        (tmp_path / 'calc.py').write_text(SOURCE)
+        (tmp_path / 'test_calc.py').write_text('''
 from pathlib import Path
 from calc import add
 
-def test_survive():
-    with Path('ran').open('a') as f: f.write('survive\\n')
-    assert add(2, 0) == 2
+def describe_calc():
+    def it_survives():
+        with Path('ran').open('a') as f: f.write('survive\\n')
+        assert add(2, 0) == 2
 
-def test_kill():
-    with Path('ran').open('a') as f: f.write('kill\\n')
-    assert add(2, 1) == 3
+    def it_kills():
+        with Path('ran').open('a') as f: f.write('kill\\n')
+        assert add(2, 1) == 3
 ''')
-    selection = ['test_calc.py::test_survive']
-    if ran != ['survive']:
-        selection.append('test_calc.py::test_kill')
-    result = run_tests_for_mutant(mutant(tmp_path), {'calc': SOURCE},
-        {'calc': str(tmp_path / 'calc.py')}, test_ids=selection,
-        test_times=dict(zip(selection, [1, 2])), scope=ProjectModuleScope(str(tmp_path)),
-        optimize_order=True, preferred_test=preferred)
-    assert result.status == ('survived' if ran == ['survive'] else 'killed')
-    assert result.verified_killing_test == (None if ran == ['survive'] else 'test_calc.py::test_kill')
-    assert (tmp_path / 'ran').read_text().splitlines() == ran
+        selection = ['test_calc.py::describe_calc::it_survives']
+        if ran != ['survive']:
+            selection.append('test_calc.py::describe_calc::it_kills')
+        result = run_tests_for_mutant(mutant(tmp_path), {'calc': SOURCE},
+            {'calc': str(tmp_path / 'calc.py')}, test_ids=selection,
+            test_times=dict(zip(selection, [1, 2])), scope=ProjectModuleScope(str(tmp_path)),
+            optimize_order=True, preferred_test=preferred)
+        assert result.status == ('survived' if ran == ['survive'] else 'killed')
+        assert result.verified_killing_test == (None if ran == ['survive'] else 'test_calc.py::describe_calc::it_kills')
+        assert (tmp_path / 'ran').read_text().splitlines() == ran
 
 
 def test_fresh_process_cli_cold_warm_stale_invalid_and_off(pytester):

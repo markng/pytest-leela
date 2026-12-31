@@ -1,9 +1,10 @@
 """Passing child assertions do not prove execution of the parent's mutant.
 
 A cooperating child can explicitly install the existing hook. This is not
-propagation, a new runner mode, or a proposed product policy.
+propagation or a new runner mode. Unverified passing runs are not scored.
 """
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -102,13 +103,42 @@ Path("result.json").write_text(json.dumps({{
         assert (mutant["child"]["code"] == mutant["parent"]["code"]) == child_hook
         assert baseline["child"]["loader"] == "SourceFileLoader"
         assert mutant["child"]["loader"] == (mutant["parent"]["loader"] if child_hook else "SourceFileLoader")
-        # Evidence-only classification: do not change MutantResult's public schema.
+        # Keep the existing schema, but do not mistake unverified execution
+        # for survival. A cooperating child's assertion still proves a kill.
         child_execution = ("observed" if mutant["child"]["code"] == mutant["parent"]["code"]
                            else "unsupported/unobserved")
         assert child_execution == ("observed" if child_hook else "unsupported/unobserved")
         test_id = "test_boundary.py::describe_boundary::it_checks_the_child" if child_hook else None
-        assert json.loads((tmp_path / "result.json").read_text()) == {
-            "status": "killed" if child_hook else "survived", "error": None,
+        result = json.loads((tmp_path / "result.json").read_text())
+        error = result["error"]
+        assert (error is None) == child_hook
+        if not child_hook:
+            assert error.startswith("child mutation visibility unverified:")
+        assert result == {
+            "status": "killed" if child_hook else "error", "error": error,
             "tests_run": 1, "killing_test": test_id, "verified_killing_test": test_id,
         }
+        assert target.read_text() == SOURCE
+
+        # Independent cold-source oracle: no Leela hook, no changed assertions,
+        # and a separate import path. Baseline -> mutant -> restoration twice.
+        cold = tmp_path / "cold"
+        cold.mkdir()
+        cold_target = cold / target.name
+        cold_env = dict(env, PYTHONPATH=str(cold))
+        for _ in range(2):
+            for source, value in [(SOURCE, 3), (SOURCE.replace("+", "-"), -1), (SOURCE, 3)]:
+                cold_target.write_text(source)
+                command = OBSERVE + '\nprint(json.dumps(observation), flush=True)\nassert subject.value() == 3\n'
+                completed = subprocess.run([sys.executable, "-c", command], cwd=cold,
+                                           env=cold_env, capture_output=True, text=True, timeout=5)
+                evidence = json.loads(completed.stdout)
+                assert evidence["file"] == str(cold_target)
+                assert evidence["value"] == value
+                assert evidence["loader"] == "SourceFileLoader"
+                assert evidence["code"] == (baseline if value == 3 else mutant)["parent"]["code"]
+                assert evidence["disk_sha256"] == hashlib.sha256(source.encode()).hexdigest()
+                assert completed.returncode == (0 if value == 3 else 1)
+                if value != 3:
+                    assert "AssertionError" in completed.stderr
         assert target.read_text() == SOURCE

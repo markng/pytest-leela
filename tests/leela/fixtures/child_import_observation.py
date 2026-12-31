@@ -87,7 +87,9 @@ def main():
                 "result": {"status": result.status, "tests_run": result.tests_run,
                            "error": result.error, "verified_killing_test": result.verified_killing_test}}
     assert parent_evidence["one"] == "many"
-    assert result.status == "survived" and not coverage_at_mutation
+    assert result.status == "error" and not coverage_at_mutation
+    assert result.error.startswith("child mutation visibility unverified:")
+    assert result.tests_run == 2 and result.verified_killing_test is None
     assert len(baseline) == len(mutant_children) == 2
     for before, after in zip(baseline, mutant_children, strict=True):
         assert before == after
