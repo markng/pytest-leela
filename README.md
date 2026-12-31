@@ -79,6 +79,7 @@ self-contained report in a browser to inspect survivors interactively.
 - [Reports](docs/reports.md): HTML navigation, timings and JSONL schemas.
 - [CI and ordering](docs/ci.md): experimental ordering, safety caveats and cache recipes.
 - [Experimental sharding](docs/sharding.md): plans, workers, receipts and selection traces.
+- [Opt-in coarse probes](docs/coarse-screening.md): AST statement removal, assignment-to-None and honest deferred/untested screening.
 - [Execution and API](docs/execution.md): baselines, Django, reloads and legacy semantics.
 - [Documentation index](docs/README.md) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/markng/pytest-leela/issues)
 

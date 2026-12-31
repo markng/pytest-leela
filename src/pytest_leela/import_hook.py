@@ -54,6 +54,22 @@ class MutantApplier(ast.NodeTransformer):
         self.mutant = mutant
         self.applied = False
 
+    def visit(self, node: ast.AST) -> Any:
+        # Intercept statement probes before the ordinary expression visitors.
+        if isinstance(node, ast.stmt) and self._matches(node):
+            if (self.mutant.point.node_type == "Statement"
+                    and self.mutant.replacement_op == "remove_statement"):
+                self.applied = True
+                return ast.copy_location(ast.Pass(), node)
+            if (self.mutant.point.node_type == "CoarseAssign"
+                    and self.mutant.replacement_op == "rhs_to_none"
+                    and isinstance(node, (ast.Assign, ast.AnnAssign))
+                    and node.value is not None):
+                node.value = ast.copy_location(ast.Constant(value=None), node.value)
+                self.applied = True
+                return node
+        return super().visit(node)
+
     def _matches(self, node: ast.AST) -> bool:
         return (
             hasattr(node, "lineno")

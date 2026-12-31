@@ -73,6 +73,10 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         ),
     )
     group.addoption(
+        "--leela-coarse", choices=("off", "exhaustive", "screen"), default="off",
+        help="Opt-in structural probes; screen defers untested fines behind surviving probes",
+    )
+    group.addoption(
         "--diff", default=None, help="Only mutate files changed since this git ref"
     )
     group.addoption(
@@ -129,6 +133,8 @@ def _shard_options(config: pytest.Config) -> Shard | None:
         raise pytest.UsageError("selection trace needs --leela-plan, --leela-shard, --leela-selection-trace and nonnegative --leela-selection-mutant, without JSONL or plan writing")
     if write is None and read is None and part is None and count_for_plan is None:
         return None
+    if config.getoption("leela_coarse", default="off") != "off":
+        raise pytest.UsageError("coarse probes require an unsharded run")
     if any(config.getoption(k, default=None) for k in (
         "skill", "diff", "leela_optimize_order", "leela_benchmark", "leela_html",
         "collectonly", "setuponly", "setupplan", "numprocesses",
@@ -444,7 +450,10 @@ class LeelaPlugin:
                     write_terminal_report(zero_concurrency)
                     return
                 html_path = self.config.getoption("leela_html", default=None)
-                engine = Engine(enabled_categories=enabled_categories)
+                engine = Engine(
+                    enabled_categories=enabled_categories,
+                    coarse_mode=self.config.getoption("leela_coarse", default="off"),
+                )
                 order_hints = None
                 if optimize_order and getattr(self.config, "cache", None) is not None:
                     from pytest_leela.order_hints import OrderHints
@@ -502,7 +511,7 @@ class LeelaPlugin:
 
             generate_html_report(result, html_path, ordering=ordering)
 
-        if result.survived or (result.errors and leela_config.fail_on_error):
+        if result.survived or result.deferred or (result.errors and leela_config.fail_on_error):
             session.exitstatus = 1
         if self._shard is not None:
             assert events_path is not None
