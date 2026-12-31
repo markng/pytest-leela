@@ -29,11 +29,10 @@ your trusted project environment: `python -m pip install '.[mcp]'`. For a built
 wheel use `python -m pip install '/absolute/path/pytest_leela-VERSION-py3-none-any.whl[mcp]'`
 (substitute the actual wheel path). Public release wheels may not yet include
 this experimental feature; installing a release does not opt you into it.
-The watcher remains separate PR #57 (verified seam at d69f65b), not bundled or
-merged here. Check `pytest --help` for `--leela-watch`; if unavailable, use the
-ordinary CLI fallback below. Never install a second watcher.
+The watcher ships with this checkout. Check `pytest --help` for
+`--leela-watch` if you use an older installation.
 
-With that companion available, from the trusted checkout on Linux/macOS, first
+From your trusted checkout on Linux or macOS, first
 run `pytest` successfully. In terminal A, start the existing watcher explicitly:
 
 ```bash
@@ -100,7 +99,7 @@ python -m pytest_leela.mcp --checkout "$ROOT" \
   --soft-time-threshold 1.0 --once
 ```
 
-Without the watcher companion, use ordinary finite runs on current main:
+For a single run without the watcher, use the regular CLI.
 
 ```bash
 pytest

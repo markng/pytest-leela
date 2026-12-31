@@ -1,5 +1,8 @@
 """Deterministic receipt controls; no clocks or subprocess deadlines required."""
 
+# Import shard inside examples/helpers, not during collection: an import-time
+# guard mutant must reach the call-phase contract, not abort the selected suite.
+
 import json
 from dataclasses import replace
 
@@ -7,13 +10,14 @@ import pytest
 
 from pytest_leela.models import Mutant, MutantTiming, MutationPoint
 from pytest_leela.mutant_events import write_mutant_event
-from pytest_leela.shard import Plan, Shard, ShardError, main, receipt_path, verify_results
 
 
 def describe_shard_receipt_outcomes():
     @pytest.mark.parametrize('verdict', ['killed', 'survived', 'timeout', 'error'])
     @pytest.mark.parametrize('receipt_schema', [1, 2])
     def it_keeps_exact_outcomes_and_legacy_policy(tmp_path, monkeypatch, capsys, verdict, receipt_schema):
+        from pytest_leela.shard import Plan, Shard, ShardError, main, receipt_path, verify_results
+
         point = MutationPoint(str(tmp_path / 'subject.py'), 'subject', 2, 4, 'BinOp', 'Add', None)
         plan = Plan('seal', 1, [[0, 'subject.py', 'subject', 2, 4, 'Add', 'Sub']],
                     [[0]], {}, 'fingerprint', False)
@@ -63,6 +67,8 @@ def describe_shard_receipt_outcomes():
 
     @pytest.mark.parametrize('schemas', [(1, 1), (1, 2), (2, 1), (2, 2)])
     def it_joins_all_four_outcomes_with_mixed_receipts(tmp_path, schemas):
+        from pytest_leela.shard import Plan, Shard, ShardError, receipt_path, verify_results
+
         verdicts = ['killed', 'survived', 'timeout', 'error']
         points = [MutationPoint(str(tmp_path / 'subject.py'), 'subject', i + 2, 4,
                                 'BinOp', 'Add', None) for i in range(4)]
@@ -100,6 +106,8 @@ def describe_shard_receipt_outcomes():
 def describe_timeout_receipt_integrity():
     @pytest.fixture
     def evidence(tmp_path):
+        from pytest_leela.shard import Plan, Shard
+
         plan = Plan('seal', 1,
                     [[i, 'subject.py', 'subject', i + 2, 4, 'Add', 'Sub'] for i in range(2)],
                     [[0, 1]], {}, 'fingerprint', False)
@@ -116,6 +124,8 @@ def describe_timeout_receipt_integrity():
         return plan, shard, path
 
     def it_never_folds_a_raw_timeout_into_an_assertion_kill(evidence):
+        from pytest_leela.shard import receipt_path, verify_results
+
         plan, shard, path = evidence
         raw = path.read_bytes()
         assert [json.loads(row)['verdict'] for row in raw.splitlines()] == ['killed', 'timeout']
@@ -131,6 +141,8 @@ def describe_timeout_receipt_integrity():
     @pytest.mark.parametrize('field', ['schema', 'completed', 'timeout', 'killed'])
     @pytest.mark.parametrize('invalid', [True, 1.0, -1, '1', None])
     def it_rejects_nonexact_receipt_types_and_counts(evidence, schema, field, invalid):
+        from pytest_leela.shard import ShardError, receipt_path, verify_results
+
         plan, shard, path = evidence
         shard.complete(path)
         receipt = json.loads(receipt_path(path).read_text())
@@ -148,6 +160,8 @@ def describe_timeout_receipt_integrity():
     @pytest.mark.parametrize('schema', [1, 2])
     @pytest.mark.parametrize('change', ['relabel', 'whitespace'])
     def it_binds_both_receipt_versions_to_exact_jsonl_bytes(evidence, schema, change):
+        from pytest_leela.shard import ShardError, receipt_path, verify_results
+
         plan, shard, path = evidence
         shard.complete(path)
         receipt = json.loads(receipt_path(path).read_text())
@@ -168,6 +182,8 @@ def describe_timeout_receipt_integrity():
 
     @pytest.mark.parametrize('change', ['truncated', 'missing', 'duplicate', 'reordered', 'v1-timeout'])
     def it_does_not_complete_invalid_timeout_evidence(evidence, change):
+        from pytest_leela.shard import ShardError, receipt_path
+
         _, shard, path = evidence
         rows = path.read_bytes().splitlines(keepends=True)
         if change == 'truncated':
@@ -188,6 +204,8 @@ def describe_timeout_receipt_integrity():
 
     @pytest.mark.parametrize('schema', [1, 2])
     def it_reads_mixed_jsonl_versions_without_inventing_legacy_timeouts(evidence, schema):
+        from pytest_leela.shard import receipt_path, verify_results
+
         plan, shard, path = evidence
         rows = [json.loads(row) for row in path.read_text().splitlines()]
         # v1 can only say killed, even if historically it was a deadline.

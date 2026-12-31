@@ -64,6 +64,10 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--leela", action="store_true", default=False, help="Enable mutation testing"
     )
     group.addoption(
+        "--leela-watch", action="store_true", default=False,
+        help="Opt in to local polling mutation runs (requires one --target directory)",
+    )
+    group.addoption(
         "--leela-optimize-order",
         action="store_true",
         default=False,
@@ -110,7 +114,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 @pytest.hookimpl(tryfirst=True)
-def pytest_cmdline_main(config: pytest.Config) -> pytest.ExitCode | None:
+def pytest_cmdline_main(config: pytest.Config) -> int | None:
+    if config.getoption("leela_watch", default=False):
+        from pytest_leela.watch import pytest_main
+
+        return pytest_main(config)
     if config.getoption("skill", default=False):
         print(SKILL_MARKDOWN, end="")
         return pytest.ExitCode.OK
@@ -153,6 +161,8 @@ def _shard_options(config: pytest.Config) -> Shard | None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    if config.getoption("leela_watch", default=False):
+        return
     shard = _shard_options(config)
     if (
         shard is not None
@@ -446,11 +456,12 @@ class LeelaPlugin:
                 html_path = self.config.getoption("leela_html", default=None)
                 engine = Engine(enabled_categories=enabled_categories)
                 order_hints = None
-                if optimize_order and getattr(self.config, "cache", None) is not None:
+                cache = getattr(self.config, "cache", None)
+                if optimize_order and cache is not None:
                     from pytest_leela.order_hints import OrderHints
 
                     try:
-                        hint_path = self.config.cache.mkdir("leela") / "order-v2.json"
+                        hint_path = cache.mkdir("leela") / "order-v2.json"
                         order_hints = OrderHints(hint_path, self.config.rootpath)
                     except OSError:
                         pass

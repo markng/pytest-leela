@@ -8,11 +8,10 @@ your trusted project environment: `python -m pip install '.[mcp]'`. For a built
 wheel use `python -m pip install '/absolute/path/pytest_leela-VERSION-py3-none-any.whl[mcp]'`
 (substitute the actual wheel path). Public release wheels may not yet include
 this experimental feature; installing a release does not opt you into it.
-The watcher remains separate PR #57 (verified seam at d69f65b), not bundled or
-merged here. Check `pytest --help` for `--leela-watch`; if unavailable, use the
-ordinary CLI fallback below. Never install a second watcher.
+The watcher ships with this checkout. Check `pytest --help` for
+`--leela-watch` if you use an older installation.
 
-With that companion available, from the trusted checkout on Linux/macOS, first
+From your trusted checkout on Linux or macOS, first
 run `pytest` successfully. In terminal A, start the existing watcher explicitly:
 
 ```bash
@@ -79,7 +78,7 @@ python -m pytest_leela.mcp --checkout "$ROOT" \
   --soft-time-threshold 1.0 --once
 ```
 
-Without the watcher companion, use ordinary finite runs on current main:
+For a single run without the watcher, use the regular CLI.
 
 ```bash
 pytest
@@ -157,7 +156,7 @@ replacement/truncation and reconnect without maintaining an old verdict cache.
 This is local trusted-artifact provenance, not a cryptographic certification or
 protection against same-user malicious concurrent filesystem changes.
 
-## Verification and companion CI
+## Verification
 
 All new/touched examples use pytest-describe. The shipped #127 live-feedback
 example at main `bae43300` is preserved unchanged
@@ -176,13 +175,10 @@ pytest
 pytest --collect-only -q tests/leela/describe_mcp.py tests/leela/describe_mcp_watcher.py
 ```
 
-The real-watcher test skips only when the separate companion is unavailable.
-For companion CI, point it at an isolated environment containing **this reader
-and evidence writer plus the existing #57 watcher**, not a watcher fork:
+Run the integration test with the installed watcher.
 
 ```bash
-LEELA_WATCHER_PYTHON=/absolute/companion-venv/bin/python \
-  pytest -q tests/leela/describe_mcp_watcher.py
+pytest -q tests/leela/describe_mcp_watcher.py
 ```
 
 That test uses regular `pytest --leela-watch --target src`, real Git, the
