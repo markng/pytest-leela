@@ -7,7 +7,6 @@ import sys
 
 import pytest
 
-from pytest_leela.plugin import _shard_options
 
 
 @pytest.fixture(scope="module")
@@ -95,6 +94,8 @@ def describe_real_coarse_runs():
         assert len(strong_events) > len(weak_events)
 
     def it_rejects_cli_sharding_with_coarse_probes(pytester):
+        from pytest_leela.plugin import _shard_options
+
         config = pytester.parseconfig("--leela-write-plan=plan.json", "--leela-shard-count=2", "--leela-coarse=screen")
         with pytest.raises(pytest.UsageError, match="unsharded"):
             _shard_options(config)

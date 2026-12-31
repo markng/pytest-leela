@@ -9,12 +9,10 @@ import pytest
 
 from pytest_leela.ast_analysis import find_mutation_points
 from pytest_leela.coarse import find_coarse_points, is_coarse, screening_groups
-from pytest_leela.engine import Engine
 from pytest_leela.html_report import _build_report_data
 from pytest_leela.import_hook import apply_mutation
 from pytest_leela.models import CoverageMap, Mutant, MutantResult
 from pytest_leela.output import format_json_report, format_terminal_report
-from pytest_leela.shard import ShardError
 
 
 def _probes(source):
@@ -150,7 +148,7 @@ def synthetic_engine(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "_clean_process_state", lambda: None)
     monkeypatch.setattr(module, "_prepare_source_bytecode", lambda *_: None)
     monkeypatch.setattr(module, "precompute_user_modules", lambda *_: frozenset())
-    monkeypatch.setattr(Engine, "_check_baseline", Mock())
+    monkeypatch.setattr(module.Engine, "_check_baseline", Mock())
     target = tmp_path / "subject.py"
     target.write_text("x = (\n    1 * 0\n); y = 2 + 3\n")
     calls = []
@@ -172,6 +170,8 @@ def synthetic_engine(tmp_path, monkeypatch):
 
 def describe_survivor_first_screening():
     def it_finishes_peers_defers_only_contained_fines_and_keeps_real_survivors(synthetic_engine):
+        from pytest_leela.engine import Engine
+
         target, calls, policy = synthetic_engine
         result = Engine(use_coverage=False, coarse_mode="screen").run([str(target)])
         assert len(result.deferred) == 2
@@ -190,6 +190,8 @@ def describe_survivor_first_screening():
 
     @pytest.mark.parametrize("surviving_kind", ["CoarseAssign", "Statement"])
     def it_requires_every_peer_to_be_killed_regardless_of_peer_order(synthetic_engine, monkeypatch, surviving_kind):
+        from pytest_leela.engine import Engine
+
         target, calls, policy = synthetic_engine
         module = importlib.import_module("pytest_leela.engine")
 
@@ -212,6 +214,8 @@ def describe_survivor_first_screening():
         assert any(not is_coarse(m) and m.point.lineno == 3 for m, _ in calls)
 
     def it_resumes_fines_after_tests_change_without_reusing_a_stale_decision(synthetic_engine):
+        from pytest_leela.engine import Engine
+
         target, calls, policy = synthetic_engine
         engine = Engine(use_coverage=False, coarse_mode="screen")
         assert engine.run([str(target)], test_node_ids=["old::it_weak"]).deferred
@@ -226,6 +230,8 @@ def describe_survivor_first_screening():
 
     @pytest.mark.parametrize("status,timeout", [("error", False), ("killed", True)])
     def it_holds_unresolved_coarse_gates_without_claiming_fine_kills(synthetic_engine, status, timeout):
+        from pytest_leela.engine import Engine
+
         target, calls, policy = synthetic_engine
         policy.update(status=status, timeout=timeout)
         result = Engine(use_coverage=False, coarse_mode="screen").run([str(target)])
@@ -234,6 +240,8 @@ def describe_survivor_first_screening():
         assert not any(m in result.deferred for m, _ in calls)
 
     def it_retains_an_exhaustive_reference_and_leaves_defaults_unchanged(synthetic_engine):
+        from pytest_leela.engine import Engine
+
         target, calls, policy = synthetic_engine
         reference = Engine(use_coverage=False, coarse_mode="exhaustive").run([str(target)])
         assert reference.complete
@@ -246,6 +254,8 @@ def describe_survivor_first_screening():
 
     @pytest.mark.parametrize("mode", ["screen", "exhaustive"])
     def it_keeps_later_consumers_of_import_time_probes(synthetic_engine, mode):
+        from pytest_leela.engine import Engine
+
         target, calls, _ = synthetic_engine
         selected = ["describe_x::it_imports", "describe_x::it_reads"]
         coverage = CoverageMap()
@@ -257,18 +267,25 @@ def describe_survivor_first_screening():
         assert probes == [selected, selected]
 
     def it_uses_coverage_from_all_lines_of_a_coarse_statement():
+        from pytest_leela.engine import Engine
+
         mutant = _probes("x = (\n    1 + 2\n)")[0]
         coverage = CoverageMap()
         coverage.add("subject.py", 2, "describe_x::it_checks")
         assert Engine._tests_for(mutant, coverage, ["fallback"]) == ["describe_x::it_checks"]
 
     def it_rejects_sharding_before_running_any_work(synthetic_engine):
+        from pytest_leela.engine import Engine
+        from pytest_leela.shard import ShardError
+
         target, calls, policy = synthetic_engine
         with pytest.raises(ShardError, match="unsharded"):
             Engine(coarse_mode="screen").run([str(target)], shard=object())
         assert not calls
 
     def it_preserves_the_legacy_rhs_probe_when_a_diff_excludes_the_statement_header(synthetic_engine, monkeypatch):
+        from pytest_leela.engine import Engine
+
         target, calls, policy = synthetic_engine
         module = importlib.import_module("pytest_leela.engine")
         monkeypatch.setattr(module, "changed_lines", lambda _: {str(target): {2}})
@@ -282,5 +299,7 @@ def describe_survivor_first_screening():
         assert mutant.point.lineno == 2
 
     def it_rejects_unknown_modes():
+        from pytest_leela.engine import Engine
+
         with pytest.raises(ValueError, match="unknown coarse mode"):
             Engine(coarse_mode="typo")
