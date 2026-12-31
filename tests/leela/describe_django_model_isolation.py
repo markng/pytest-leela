@@ -85,6 +85,42 @@ def describe_django_model_isolation():
             cwd=shop, env=env, capture_output=True, text=True, timeout=90,
         )
 
+    def it_excludes_registered_siblings_from_the_live_import_hook(tmp_path, monkeypatch):
+        from importlib import import_module
+        from types import ModuleType
+        from unittest.mock import patch
+
+        from pytest_leela.ast_analysis import find_mutation_points
+        from pytest_leela.models import Mutant
+
+        # Exercise the live runner: a subprocess or a cached package attribute
+        # can give us the unmutated version during Leela's own self-check.
+        runner = import_module("pytest_leela.runner")
+        models = ModuleType("shop.models")
+        monkeypatch.setitem(sys.modules, models.__name__, models)
+        monkeypatch.setattr(
+            runner, "_django_registry_module_names", lambda: frozenset({models.__name__})
+        )
+        source = "fee = 2 + 1\n"
+        path = str(tmp_path / "pricing.py")
+        point = next(
+            p for p in find_mutation_points(source, path, "pricing") if p.original_op == "Add"
+        )
+        (tmp_path / "test_fee.py").write_text(
+            "def describe_pricing():\n"
+            "    def it_adds_the_fee():\n"
+            "        from pricing import fee\n"
+            "        assert fee == 3\n"
+        )
+        with patch.object(runner, "install_hook", wraps=runner.install_hook) as install:
+            result = runner.run_tests_for_mutant(
+                Mutant(point, "Sub", 0), {"pricing": source, models.__name__: ""},
+                {"pricing": path}, test_dir=str(tmp_path), known_user_modules=frozenset(),
+            )
+        assert install.call_args.args[0] == {"pricing": source}
+        assert sys.modules[models.__name__] is models
+        assert result.status == "killed", result
+
     def it_keeps_model_identity_when_a_sibling_is_also_targeted(shop, env):
         (shop / "shop/pricing.py").write_text("def fee(a, b): return a + b\n")
         with (shop / "test_shop.py").open("a") as test:
