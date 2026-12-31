@@ -252,10 +252,18 @@ class Engine:
         # Advisory indices only. Keep selectors, identities and results engine-owned.
         indices = list(range(runnable))
         if schedule is not None:
-            indices = checked_order(indices, schedule(
-                tuple(all_mutants), tuple(tuple(ids or ()) for ids in mutant_test_ids),
-                coverage_map,
-            ))
+            snapshot = None
+            if coverage_map is not None:
+                snapshot = CoverageMap(
+                    {key: tests.copy() for key, tests in coverage_map.line_to_tests.items()},
+                    coverage_map.test_times.copy(),
+                )
+            proposal = schedule(
+                tuple(all_mutants),
+                tuple(tuple(ids or ()) for ids in mutant_test_ids),
+                snapshot,
+            )
+            indices = checked_order(indices, proposal)
         for position in range(runnable):
             index = indices[position]
             mutant, test_ids = all_mutants[index], mutant_test_ids[index]
@@ -393,6 +401,7 @@ class Engine:
             f"tests do not pass with no mutation applied ({reason}); "
             "mutant results would be meaningless, so no mutants were run"
         )
+
 
 def checked_order(expected: list[int], proposed: list[int]) -> list[int]:
     """Reject invalid permutations and detach from the caller's mutable list."""

@@ -22,12 +22,12 @@ def run(output, strategy, history, args):
     original = Engine.run
     rows = []
     events = []
-    meta = dict(
-        strategy=strategy,
-        revision=subprocess.check_output(
+    meta = {
+        "strategy": strategy,
+        "revision": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], text=True
         ).strip(),
-    )
+    }
 
     def schedule(mutants, selectors, coverage):
         meta["setup"] = elapsed()
@@ -37,24 +37,24 @@ def run(output, strategy, history, args):
             fingerprint = mutation_fingerprint(m, path.read_text(), Path.cwd())
             assert fingerprint
             rows.append(
-                dict(
-                    id=fingerprint,
-                    index=m.mutant_id,
-                    file=str(path),
-                    line=p.lineno,
-                    col=p.col_offset,
-                    node=p.node_type,
-                    op=p.original_op + ">" + m.replacement_op,
-                    tests=list(ids),
-                    coverage=len(Engine._covering_tests(m, coverage))
+                {
+                    "id": fingerprint,
+                    "index": m.mutant_id,
+                    "file": str(path),
+                    "line": p.lineno,
+                    "col": p.col_offset,
+                    "node": p.node_type,
+                    "op": p.original_op + ">" + m.replacement_op,
+                    "tests": list(ids),
+                    "coverage": len(Engine._covering_tests(m, coverage))
                     if coverage
                     else 0,
-                    seconds=sum(coverage.test_times.get(t, 0) for t in ids)
+                    "seconds": sum(coverage.test_times.get(t, 0) for t in ids)
                     if coverage
                     else 0,
-                )
+                }
             )
-        assert len(set(r["id"] for r in rows)) == len(rows)
+        assert len({r["id"] for r in rows}) == len(rows)
         before = elapsed()
         order = list(range(len(rows)))
         if strategy != "baseline":
@@ -76,17 +76,19 @@ def run(output, strategy, history, args):
         return adapt(rows, index, remaining)
 
     def wrapped(self, *a, **kw):
+        hints = kw.get("order_hints")
+        meta["initial_killer_hints"] = len(hints.entries) if hints is not None else None
         report = kw["on_mutant_timing"]
 
         def observe(t):
             events.append(
-                dict(
-                    index=t.mutant.mutant_id,
-                    end=elapsed(),
-                    duration=t.wall_time_seconds,
-                    verdict="timeout" if t.timed_out else t.status,
-                    error=t.error,
-                )
+                {
+                    "index": t.mutant.mutant_id,
+                    "end": elapsed(),
+                    "duration": t.wall_time_seconds,
+                    "verdict": "timeout" if t.timed_out else t.status,
+                    "error": t.error,
+                }
             )
             report(t)
 
@@ -109,7 +111,7 @@ def run(output, strategy, history, args):
     from experiments.ordering.features import extract
 
     extract(rows)
-    Path(output).write_text(json.dumps(dict(meta=meta, rows=rows, events=events)))
+    Path(output).write_text(json.dumps({"meta": meta, "rows": rows, "events": events}))
     return code
 
 

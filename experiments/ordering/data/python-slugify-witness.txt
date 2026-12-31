@@ -1,0 +1,38 @@
+{
+  "None": {
+    "exit": 0,
+    "summary": "82 passed in 1.00s",
+    "witness": "a b|ab|-ok-",
+    "error": ""
+  },
+  "4": {
+    "exit": 0,
+    "summary": "82 passed in 1.45s",
+    "witness": "a  b|ab|-ok-",
+    "error": ""
+  },
+  "10": {
+    "exit": 0,
+    "summary": "82 passed in 1.69s",
+    "witness": "a b|None|-ok-",
+    "error": ""
+  },
+  "15": {
+    "exit": 0,
+    "summary": "82 passed in 1.56s",
+    "witness": "a b|ab|-ok-",
+    "error": ""
+  },
+  "37": {
+    "exit": 0,
+    "summary": "82 passed in 2.88s",
+    "witness": "a b|ab|a-b",
+    "error": ""
+  },
+  "38": {
+    "exit": 0,
+    "summary": "82 passed in 1.54s",
+    "witness": "a b|ab|ok",
+    "error": ""
+  }
+}

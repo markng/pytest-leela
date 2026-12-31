@@ -1,0 +1,44 @@
+{
+  "model": "openai/gpt-4o-mini",
+  "group": "module",
+  "calls": [
+    {
+      "size": 8,
+      "hit": false,
+      "error": "JSONDecodeError",
+      "latency": 0.384725493000019
+    },
+    {
+      "size": 8,
+      "hit": false,
+      "error": "JSONDecodeError",
+      "latency": 0.1783812150000017
+    },
+    {
+      "size": 8,
+      "hit": false,
+      "error": "JSONDecodeError",
+      "latency": 0.5397164029999999
+    },
+    {
+      "size": 8,
+      "hit": false,
+      "error": "JSONDecodeError",
+      "latency": 0.3623605829999974
+    },
+    {
+      "size": 8,
+      "hit": false,
+      "error": "JSONDecodeError",
+      "latency": 0.29317494900004704
+    },
+    {
+      "size": 2,
+      "hit": false,
+      "error": "JSONDecodeError",
+      "latency": 0.32958052899999757
+    }
+  ],
+  "scores": {},
+  "elapsed": 2.395644596000011
+}

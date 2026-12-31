@@ -38,6 +38,7 @@ def describe_predictive_order():
 
             def schedule(mutants, selectors, coverage):
                 clean.assert_called_once()
+                coverage.line_to_tests.clear()  # only the private snapshot
                 return list(reversed(range(len(mutants))))
 
             promotions = []
@@ -64,6 +65,8 @@ def describe_predictive_order():
             *STATIC,
             *HISTORY,
             "learned",
+            "learned-cost",
+            "cheap",
             "adaptive",
             "cost",
             "random",
@@ -83,7 +86,7 @@ def describe_predictive_order():
 def describe_advisory_llm():
     def it_ignores_invalid_values_and_unknown_and_duplicate_ids():
         records = [
-            dict(id=k, score=v)
+            {"id": k, "score": v}
             for k, v in [
                 ("a", 0.2),
                 ("a", 1),
@@ -120,7 +123,7 @@ def describe_advisory_llm():
                 "choices": [{"message": {"content": json.dumps(items)}}],
             }
 
-        records = [dict(id=r["id"][:8], score=i / 4) for i, r in enumerate(rows)]
+        records = [{"id": r["id"][:8], "score": i / 4} for i, r in enumerate(rows)]
         with (
             patch.object(llm, "request", return_value={}),
             patch.object(
@@ -134,11 +137,63 @@ def describe_advisory_llm():
 
 
 def configure(tmp_path, monkeypatch):
-    for k, v in dict(
-        ENDPOINT="http://localhost",
-        MODEL="fake",
-        GROUP="module",
-        SEND_CODE="yes",
-        CACHE=str(tmp_path),
-    ).items():
+    for k, v in {
+        "ENDPOINT": "http://localhost",
+        "MODEL": "fake",
+        "GROUP": "module",
+        "SEND_CODE": "yes",
+        "CACHE": str(tmp_path),
+    }.items():
         monkeypatch.setenv("ORDER_" + k, v)
+
+
+def describe_discovery_metrics():
+    def it_charges_setup_and_distinguishes_new_survivors_from_known_ones():
+        from experiments.ordering.replay import measure
+
+        trace = {
+            "rows": [{"id": str(i), "index": i} for i in range(4)],
+            "events": [
+                {"index": i, "verdict": v, "end": t}
+                for i, (v, t) in enumerate(
+                    [("timeout", 3), ("survived", 4), ("error", 6), ("survived", 8)]
+                )
+            ],
+            "meta": {"total": 10, "ordering": 2},
+        }
+        m = measure(trace, [{"id": "1", "y": 1}])
+        assert (m["first"], m["new_first"], m["t50"], m["t90"], m["t95"]) == (
+            4,
+            8,
+            4,
+            8,
+            8,
+        )
+        assert m["auc"] == pytest.approx(0.4)
+        assert m["error"] == m["timeout"] == 1 and m["killed"] == 0
+
+    def it_surfaces_status_and_selector_discrepancies():
+        from experiments.ordering.replay import audit
+
+        base = load("python-slugify-pilot")
+        run = load("python-slugify-pilot")
+        run["events"][0]["verdict"] = "error"
+        run["rows"][1]["tests"] = []
+        assert set(audit(base, run)) == {r["id"] for r in base["rows"][:2]}
+
+    def it_does_not_learn_from_errors_timeouts_or_the_evaluation_run():
+        from experiments.ordering.replay import replay
+
+        base = load("python-slugify-pilot")
+        training = load("cachetools-history")
+        assert len(labelled(training)) == sum(
+            e["verdict"] in ("survived", "killed") for e in training["events"]
+        )
+        assert replay(base, "learned", [])["meta"]["fallback"]
+        before = replay(base, "cheap", labelled(training))
+        for event in base["events"]:
+            event["verdict"] = "killed"
+        after = replay(base, "cheap", labelled(training))
+        assert [e["index"] for e in before["events"]] == [
+            e["index"] for e in after["events"]
+        ]

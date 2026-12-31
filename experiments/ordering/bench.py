@@ -34,6 +34,13 @@ PROJECTS = {
         "src/cachetools/__init__.py",
         "tests",
     ),
+    "config": (
+        "markng/pytest-leela",
+        None,
+        "0b0f079fd5a002d6d4ac1a91a9f2a909eaf6d9b1",
+        "src/pytest_leela/config.py",
+        "tests/leela/describe_config.py",
+    ),
     "self": (
         "markng/pytest-leela",
         None,
@@ -55,6 +62,8 @@ def load(name):
 
 
 def capture(project, mode, strategies):
+    if mode not in ("validate", "once", "pilot", "history"):
+        raise ValueError(mode)
     repo, old, current, target, tests = PROJECTS[project]
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp) / "src"
@@ -75,8 +84,9 @@ def capture(project, mode, strategies):
                 else []
             )
         )
-        for repeat in range(2 if mode == "validate" else 1):
-            for strategy in strategies[::-1] if repeat else strategies:
+        offset = int(os.environ.get("ORDER_REPEAT_OFFSET", "0"))
+        for repeat in range(offset, offset + (2 if mode == "validate" else 1)):
+            for strategy in strategies[::-1] if repeat % 2 else strategies:
                 cache = Path(temp) / f"cache-{repeat}-{strategy}"
                 for phase in ["cold", "warm"] if mode == "validate" else ["cold"]:
                     name = (
@@ -84,7 +94,7 @@ def capture(project, mode, strategies):
                         + "-"
                         + (
                             f"{strategy}-{repeat}-{phase}"
-                            if mode == "validate"
+                            if mode in ("validate", "once")
                             else mode
                         )
                     )
@@ -116,6 +126,7 @@ def capture(project, mode, strategies):
                     result = subprocess.run(
                         cmd,
                         cwd=work,
+                        check=False,
                         env=env,
                         stdout=subprocess.PIPE,
                         stderr=subprocess.STDOUT,

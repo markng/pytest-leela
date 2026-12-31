@@ -1,0 +1,14 @@
+{
+  "None": {
+    "exit": 0,
+    "summary": "220 passed in 1.66s",
+    "witness": "('b', 2) ('c', 3)",
+    "error": ""
+  },
+  "70": {
+    "exit": 0,
+    "summary": "220 passed in 2.28s",
+    "witness": "",
+    "error": "e>\n  File \"/tmp/tmpqdhy9oeg/src/cachetools/__init__.py\", line 321, in popitem\n    return (key, self.pop(key))\n                 ^^^^^^^^^^^^^\n  File \"/tmp/tmpqdhy9oeg/src/cachetools/__init__.py\", line 114, in pop\n    raise KeyError(key)\nKeyError: 'b'\n"
+  }
+}

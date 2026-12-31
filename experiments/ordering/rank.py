@@ -38,7 +38,7 @@ def features(rows, history):
             tables[key, h["file"], h[key]].append(h)
     for r in rows:
 
-        def matches(key):
+        def matches(key, r=r):
             return tables[key, r["file"], r[key]]
 
         def rate(key):
@@ -46,22 +46,22 @@ def features(rows, history):
             return (sum(x["y"] for x in prior) + 1) / (len(prior) + 5)
 
         scope = matches("scope")
-        yield dict(
-            operator=float(r["node"] in ("Compare", "BoolOp", "IfExp")),
-            sparse=1 / (1 + r["coverage"]),
-            complex=min(r["complexity"] / 10, 1),
-            boundary=float(r["boundary"]),
-            weak=1 / (1 + r["assertions"]),
-            mock=min(1, r["mocks"] / 3),
-            nested=min(1, r["guard"] / 3),
-            code_change=float(
+        yield {
+            "operator": float(r["node"] in ("Compare", "BoolOp", "IfExp")),
+            "sparse": 1 / (1 + r["coverage"]),
+            "complex": min(r["complexity"] / 10, 1),
+            "boundary": float(r["boundary"]),
+            "weak": 1 / (1 + r["assertions"]),
+            "mock": min(1, r["mocks"] / 3),
+            "nested": min(1, r["guard"] / 3),
+            "code_change": float(
                 bool(matches("file")) and not any(x["code"] == r["code"] for x in scope)
             ),
-            test_change=float(
+            "test_change": float(
                 bool(scope) and not any(x["suite"] == r["suite"] for x in scope)
             ),
-            known=float(any(x["y"] for x in matches("id"))),
-            near=max(
+            "known": float(any(x["y"] for x in matches("id"))),
+            "near": max(
                 (
                     1 / (1 + abs(x["line"] - r["line"]))
                     for x in matches("file")
@@ -69,10 +69,10 @@ def features(rows, history):
                 ),
                 default=0,
             ),
-            rate=rate("op"),
-            similar=rate("shape"),
-            function=rate("scope"),
-        )
+            "rate": rate("op"),
+            "similar": rate("shape"),
+            "function": rate("scope"),
+        }
 
 
 def sigmoid(x):
@@ -104,13 +104,41 @@ def rank(rows, strategy, history, meta, seed=17):
     if strategy == "random":
         random.Random(seed).shuffle(indices)
         return indices
+    if strategy in (
+        "cheap",
+        "cheap-no-known",
+        "cheap-no-rate",
+        "cheap-no-boundary",
+        "cheap-no-coverage",
+    ):
+        # No extra source parsing. Exact prior survivors, then smoothed
+        # operator rates, boundary flips and lower coverage as tie breakers.
+        survivors = {r["id"] for r in history if r["y"]}
+        stats = defaultdict(lambda: [1, 5])
+        for h in history:
+            pair = stats[h["op"]]
+            pair[0] += h["y"]
+            pair[1] += 1
+
+        def cheap(i):
+            r = rows[i]
+            wins, total = stats[r["op"]]
+            return (
+                strategy != "cheap-no-known" and r["id"] in survivors,
+                wins / total if strategy != "cheap-no-rate" else 0,
+                strategy != "cheap-no-boundary"
+                and r["op"] in {"Lt>LtE", "LtE>Lt", "Gt>GtE", "GtE>Gt"},
+                -r["coverage"] if strategy != "cheap-no-coverage" else 0,
+            )
+
+        return sorted(indices, key=cheap, reverse=True)
     extract(rows)
     signals = list(features(rows, history))
     if strategy in ("llm", "hybrid") and "scores" not in meta:
         from .llm import predict
 
         predict(rows, meta)
-    if strategy == "learned":
+    if strategy in ("learned", "learned-cost"):
         if (
             len(history) < 40
             or min(sum(x["y"] == y for x in history) for y in (0, 1)) < 5
@@ -124,8 +152,9 @@ def rank(rows, strategy, history, meta, seed=17):
         r = rows[i]
         if strategy in f:
             return f[strategy]
-        if strategy == "learned":
-            return model(f)
+        estimated_seconds = 0.05 + r["seconds"] + 0.001 * len(r["tests"])
+        if strategy in ("learned", "learned-cost"):
+            return model(f) / (estimated_seconds if strategy == "learned-cost" else 1)
         if strategy.startswith("without-"):
             f[strategy[8:]] = 0
         static = sum(f[k] for k in STATIC) / len(STATIC)
@@ -139,7 +168,7 @@ def rank(rows, strategy, history, meta, seed=17):
         weight = {"static-heavy": 0.8, "history-heavy": 0.2}.get(strategy, 0.5)
         probability = weight * static + (1 - weight) * prior
         if strategy == "cost":
-            return probability / (0.05 + r["seconds"] + 0.001 * len(r["tests"]))
+            return probability / estimated_seconds
         if strategy in ("llm", "hybrid"):
             value = meta["scores"].get(r["id"])
             if strategy == "llm":

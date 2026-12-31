@@ -1,0 +1,67 @@
+{
+    "model": "smollm2-135m-instruct-q4_k_m",
+    "group": "module",
+    "calls": [
+        {
+            "size": 8,
+            "hit": false,
+            "latency": 179.831444126,
+            "prompt": 968,
+            "completion": 161,
+            "usd": 0.0,
+            "valid": 8
+        },
+        {
+            "size": 8,
+            "hit": false,
+            "latency": 241.63399948799997,
+            "prompt": 901,
+            "completion": 164,
+            "usd": 0.0,
+            "valid": 8
+        },
+        {
+            "size": 8,
+            "hit": false,
+            "error": "RemoteDisconnected",
+            "latency": 11.000069184999916
+        },
+        {
+            "size": 8,
+            "hit": false,
+            "error": "URLError",
+            "latency": 0.0008707670000376311
+        },
+        {
+            "size": 8,
+            "hit": false,
+            "error": "URLError",
+            "latency": 0.0036149510000313967
+        },
+        {
+            "size": 2,
+            "hit": false,
+            "error": "URLError",
+            "latency": 0.00038407400006690295
+        }
+    ],
+    "scores": {
+        "a8e02cb6af7a7cf4c7fe38354cfb4e72c510917ecab44a14b045e569d11edb00": 0.5,
+        "e691ca6e3707a1bc55ad329ee469f066264fc7e4a8ff5945af9cd70724ce119f": 0.5,
+        "5ef9f53c1a0540b16da5d58695b5887aca2df49f0419b2d1eef2244286af34a5": 0.5,
+        "ea39179f0318a6feba530ca4a8ae0910ea44322fdae2677c39447335bd72d647": 0.5,
+        "8aa0130fa097d51734c6e81a17e7f7f16cb956984cb0fd0feffca4d89fbbe74f": 0.5,
+        "7145eee427004a733e5b25d0a15e9fa2f09593a31ba782d971c541275aee02e5": 0.5,
+        "30079b676dd565b99ba84d77ea2a16ccf35706862149cf042faab281593a1f80": 0.5,
+        "cd87af95345f54f37e75c6a7738d362f5a71f4c6d6c66e51fc35c7ed9bceb1fc": 0.5,
+        "9030d10262a7bbe059727b664d9320eaaa7d3b8b32dbdaef7ed6c8453eda8157": 0.5,
+        "135539d3c440b621f25d5d10f3a708d9fd9adad66c297d7a5439617a768f291a": 0.5,
+        "3339cc3292e3fbb2b6fa25a4a6f57d7da54161137d2ab9d7991a4d87ffea3ffd": 0.5,
+        "fe1591c7b8c07fdd7c786af5c805d7cf25f14d6dd906905aee4194b40c54f793": 0.5,
+        "3b88b34679bbb82c7d3e42743f4e924668b27429e02f83eb0752430c01910dd8": 0.5,
+        "07d97246ff3041a090ce930abeee8e9be9cc279b518f7850de2991b1d24fa4e8": 0.5,
+        "5ac2a1ede90cfab41dafb1cb4f59f64652f8070fbfd14df7d3edbdd4f2240e82": 0.5,
+        "2ee37d0564a594180ea51be368c1388a3fff26613bc89357f59c3cf72b06a6c7": 0.5
+    },
+    "elapsed": 433.212881192
+}

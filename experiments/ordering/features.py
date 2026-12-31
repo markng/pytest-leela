@@ -29,21 +29,23 @@ def snippet(file, node):
 
 
 @lru_cache(None)
+def definitions(file):
+    return [n for n in ast.walk(source(file)[1]) if isinstance(n, FUNCTION)]
+
+
+@lru_cache(None)
 def test_context(nodeid):
     file, *names = nodeid.split("[")[0].split("::")
     if not Path(file).is_file():
         return "", ""
-    _, tree = source(file)
-    tests = [
-        n for n in ast.walk(tree) if isinstance(n, FUNCTION) and n.name == names[-1]
-    ]
+    tests = [n for n in definitions(file) if names and n.name == names[-1]]
     deps = {a.arg for n in tests for a in n.args.args}
     fixtures = []
     path = Path(file)
     for f in [path, *(parent / "conftest.py" for parent in path.parents)]:
         if not f.is_file():
             continue
-        for n in ast.walk(source(str(f))[1]):
+        for n in definitions(str(f)):
             if isinstance(n, FUNCTION) and (
                 n.name in deps
                 or n.name.startswith(("setUp", "setup_"))
@@ -64,7 +66,9 @@ def context(r):
     function = scopes[-1] if scopes else tree
     code = snippet(r["file"], function) if scopes else "\n".join(lines)
     tests, fixtures = (
-        zip(*(test_context(t) for t in r["tests"])) if r["tests"] else ((), ())
+        zip(*(test_context(t.split("[", 1)[0]) for t in r["tests"]))
+        if r["tests"]
+        else ((), ())
     )
     return (
         code,
