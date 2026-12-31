@@ -4,8 +4,8 @@
 
 ### Clean baseline before any mutant
 
-Before the first mutant, leela runs the selected tests once with no mutation applied, through
-the same in-process path every mutant uses. If anything fails or errors there, the run aborts
+Before the first mutant, Leela runs an unmutated baseline for each execution mode
+using the union of the tests selected for that mode. If anything fails or errors there, the run aborts
 with `leela: aborted: tests do not pass with no mutation applied (...)` and a non-zero exit,
 and no mutants are scored. Without this check, a test that fails for an unrelated reason (a
 fixture that cannot run in-process, a missing service) would score every mutant as killed.
@@ -17,13 +17,23 @@ unconfigure, after leela has run. Leela lifts that outer block for the duration 
 (through pytest-django's own `django_db_blocker.unblock()`), so database tests in the inner
 sessions can open connections as they do in a normal run.
 
-Django model and admin modules are never reloaded between mutants (unless one is itself a
-`--target`), and neither is any project module they reference. Re-executing them registers
-models and admin classes a second time, which Django rejects, and re-importing a module they
-reference would split class identity (a kept model subclassing the old copy of a reloaded
-mixin). The trade-off: if a model or admin module imports a function from your target at
-module level, calls through that reference run the unmutated code, which shows up as a
-survivor, never as a fake kill.
+When a target belongs to Django’s loaded model or admin registry, Leela
+starts a fresh Python interpreter for its baseline and each trial, including
+clean controls and confirmations. The import hook runs before Django loads the
+app. Re-importing a model in a live registry can otherwise create two classes
+with the same name, and a failed import can leave the next test’s database
+access blocked. A repeatable target import failure counts as a kill only when
+the unmutated control passes.
+
+Trials are still serial. Expect startup cost per attempt. Use settings that
+pytest can load in a new process and guard scripted entry points with
+`if __name__ == "__main__":` as required by Python’s spawn method. A fresh
+interpreter does not reset external services or a reused database.
+
+Other targets still run in-process. In a mixed batch, listing a model as
+another target does not evict its registered class. As before, a function
+imported at module scope by a retained model or admin may keep its original
+binding when that function’s own module is the target.
 
 ### Repeated Django sessions with `--reuse-db`
 

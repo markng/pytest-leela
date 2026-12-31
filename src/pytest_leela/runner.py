@@ -1,4 +1,4 @@
-"""Execute tests against a single mutant in-process."""
+"""Run mutation trials, isolating Django registry targets at startup."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import io
 from importlib.machinery import PathFinder
 import importlib.util
 import math
+import multiprocessing
 import ntpath  # noqa: F401 — keep in sys.modules (see engine.py comment)
 import os
 import posixpath  # noqa: F401 — same as ntpath
@@ -18,6 +19,8 @@ import time
 import types
 from collections import Counter
 from collections.abc import Callable, Generator
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from itertools import groupby
 from pathlib import Path
@@ -42,7 +45,7 @@ _STDLIB_PATH_MODULES = {
 
 import pytest
 
-from pytest_leela.concurrency import observe_inner_pytest
+from pytest_leela.concurrency import observe_inner_pytest, record_isolation
 from pytest_leela.import_hook import (
     _exception_evidence,
     _evict_module,
@@ -666,7 +669,7 @@ def _fastest_file_blocks(
 
 
 class InnerSession:
-    """One in-process pytest run against the current import state.
+    """One pytest run against the selected import state.
 
     ``finder`` is the mutating import hook, or None for a run that must not
     mutate anything (the baseline).  ``exitfirst`` stops at the first
@@ -761,6 +764,34 @@ class InnerSession:
         self.elapsed = time.monotonic() - start
         return self
 
+    def run_isolated(self) -> InnerSession:
+        """Load a model mutation before Django builds its registries.
+
+        A failed app import can leave pytest-django's DB blocker installed.
+        Neither that interpreter nor a registry with replaced classes is safe
+        for a control, a confirmation, or even the next unrelated trial.
+        """
+        if self.finder is not None:
+            remove_hook(self.finder)
+        record_isolation()
+        start = time.monotonic()
+        context = multiprocessing.get_context("spawn")
+        try:
+            with ProcessPoolExecutor(max_workers=1, mp_context=context) as worker:
+                outcome = worker.submit(
+                    _django_trial, self.finder, self.test_ids, self.test_dir, self.scope,
+                    self.test_times, self.ordering_times, self.optimize_order, self.preferred_test,
+                ).result()
+        except BrokenProcessPool as exc:
+            self.crash = f"Django trial exited without a result: {exc}"
+        else:
+            (self.collector, self.finder, self.exit_code, self.crash,
+             self.process_observation, expired) = outcome
+            if expired:
+                self.timed_out.set()
+        self.elapsed = time.monotonic() - start
+        return self
+
     def _run_evicted(self) -> None:
         self._evict()
         try:
@@ -842,7 +873,14 @@ class InnerSession:
             # (see result_for), and the outer session must keep running.
             # BaseException adds pytest's Skipped, which a conftest can
             # raise at import and pytest.main does not catch.
-            self.crash = f"pytest crashed: {type(exc).__name__}: {exc}"
+            # pytest-django imports models before collection. A target
+            # exception escaping setup needs the same clean control and
+            # recurrence proof as an import failure during collection.
+            if (self.finder and self.finder._import_failures
+                    and self.finder._import_failures[-1][1] == _exception_evidence(exc)[0]):
+                self.exit_code = pytest.ExitCode.USAGE_ERROR
+            else:
+                self.crash = f"pytest crashed: {type(exc).__name__}: {exc}"
         finally:
             if timer is not None:
                 timer.cancel()
@@ -1034,6 +1072,24 @@ class InnerSession:
         )
 
 
+def _django_trial(
+    finder: MutatingFinder | None, test_ids: list[str] | None, test_dir: str | None,
+    scope: ProjectModuleScope, test_times: dict[str, float] | None,
+    ordering_times: dict[str, float] | None, optimize_order: bool, preferred_test: str | None,
+) -> tuple[_ResultCollector, MutatingFinder | None, int, str | None, ProcessObservation | None, bool]:
+    session = InnerSession(
+        finder, test_ids, test_dir, scope, test_times=test_times, exitfirst=finder is not None,
+        optimize_order=optimize_order, preferred_test=preferred_test,
+    )
+    session.ordering_times = ordering_times
+    if finder is not None:
+        sys.meta_path.insert(0, finder)
+    session._run_pytest()
+    session.collector.timed_out = None  # threading.Event belongs to this interpreter
+    return (session.collector, finder, session.exit_code, session.crash,
+            session.process_observation, session.timed_out.is_set())
+
+
 def _kill_from_inconclusive(
     session: InnerSession, mutant: Mutant, inconclusive: list[_FailureEvidence]
 ) -> MutantResult:
@@ -1066,10 +1122,11 @@ def run_control(
     optimize_order: bool = False,
     preferred_test: str | None = None,
     ordering_times: dict[str, float] | None = None,
+    isolated: bool = False,
 ) -> InnerSession:
     """Run the same test selection and ordering with no mutation applied.
 
-    This is the in-process equivalent of the mutant's path used to prove
+    This uses the same execution mode as the mutant to prove
     that a setup/teardown/collection/import failure is caused by the mutant
     rather than by ambient flakiness or process state.
     """
@@ -1085,7 +1142,7 @@ def run_control(
     )
     # Match mutant ordering without enabling the mutant timer on the control.
     session.ordering_times = ordering_times
-    return session.run()
+    return session.run_isolated() if isolated else session.run()
 
 
 def run_tests_for_mutant(
@@ -1111,6 +1168,15 @@ def run_tests_for_mutant(
     recurs do we count the mutant as killed.
     """
     scope = scope or ProjectModuleScope()
+    pinned = _django_registry_module_names()
+    isolated = mutant.point.module_name in pinned
+    # Do not evict a registered model merely because another file in the
+    # same batch is currently being mutated.
+    if pinned:
+        target_sources = {
+            name: source for name, source in target_sources.items()
+            if name == mutant.point.module_name or name not in pinned
+        }
     finder = install_hook(target_sources, mutant, module_to_file)
     session = InnerSession(
         finder,
@@ -1122,7 +1188,8 @@ def run_tests_for_mutant(
         optimize_order=optimize_order,
         preferred_test=preferred_test,
     )
-    result = session.run().result_for(mutant)
+    run = InnerSession.run_isolated if isolated else InnerSession.run
+    result = run(session).result_for(mutant)
 
     # Call failures do not need a separate clean run. Optimize-order callers
     # are responsible for ensuring their tests are independent of order.
@@ -1135,7 +1202,7 @@ def run_tests_for_mutant(
     control = run_control(
         test_ids, test_dir, control_known, scope,
         optimize_order=optimize_order,
-        preferred_test=preferred_test, ordering_times=test_times,
+        preferred_test=preferred_test, ordering_times=test_times, isolated=isolated,
     )
     if control.error() is not None or control.failures():
         reason = control.error()
@@ -1170,7 +1237,7 @@ def run_tests_for_mutant(
         optimize_order=optimize_order,
         preferred_test=preferred_test,
     )
-    confirmation = session2.run().result_for(mutant)
+    confirmation = run(session2).result_for(mutant)
     if (
         confirmation.status == "error"
         and (confirmation.error or "").startswith("inconclusive:")
@@ -1237,6 +1304,7 @@ def run_baseline(
     test_dir: str | None,
     known_user_modules: frozenset[str],
     scope: ProjectModuleScope,
+    *, isolated: bool = False,
 ) -> InnerSession:
     """Run the tests once with no import hook installed: nothing is mutated."""
     _prepare_source_bytecode(scope)
@@ -1248,4 +1316,4 @@ def run_baseline(
         known_user_modules=known_user_modules,
         exitfirst=False,
     )
-    return session.run()
+    return session.run_isolated() if isolated else session.run()

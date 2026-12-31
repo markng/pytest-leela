@@ -310,9 +310,14 @@ class LeelaPlugin:
             else "unknown (no observation)" if mutant_ran
             else "0 (no pytest workers observed)"
         )
+        dispatch = (
+            "serial pytest.main() calls with fresh Django interpreters"
+            if workers_observed is not None and workers_observed.isolated
+            else "serial calls to in-process pytest.main()"
+        )
         return (
             f"Leela mutant concurrency (observed peak): {peak}\n"
-            "Mutation test dispatch model: serial calls to in-process pytest.main()\n"
+            f"Mutation test dispatch model: {dispatch}\n"
             f"Pytest worker concurrency during mutation (observed peak): {worker_peak}\n"
             f"Configured only: --max-cores={cores}; outer pytest -n={workers}"
         )
