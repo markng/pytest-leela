@@ -6,7 +6,6 @@ import pytest
 
 from pytest_leela.models import Mutant, MutationPoint
 from pytest_leela.runner import InnerSession, ProjectModuleScope
-from pytest_leela.shard import Plan, ShardError, _result_evidence
 
 
 def describe_runner_assertion_evidence():
@@ -60,6 +59,8 @@ def describe_shard_assertion_evidence():
     def it_accepts_evidence_only_for_v2_assertion_kills(
         tmp_path, schema, verdict, evidence, valid,
     ):
+        from pytest_leela.shard import Plan, ShardError, _result_evidence
+
         plan = Plan("seal", 1, [[0, "subject.py", "subject", 2, 4, "Add", "Sub"]],
                     [[0]], {}, "fingerprint", False)
         path = tmp_path / "events.jsonl"
