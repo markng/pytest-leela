@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Isolate registered Django model and admin targets in fresh interpreters.
+  This prevents failed imports and stale model identities from changing
+  later verdicts, at the cost of process startup per trial.
+
 ## 0.26.5 — 2026-12-30
 
 ### Fixed
