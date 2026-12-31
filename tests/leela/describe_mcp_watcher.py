@@ -6,7 +6,6 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
-import importlib.util
 import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -36,11 +35,6 @@ def describe_watcher_cleanup():
 
 
 def describe_existing_watcher_integration():
-    @pytest.mark.skipif(
-        not os.environ.get("LEELA_WATCHER_PYTHON")
-        and importlib.util.find_spec("pytest_leela.watch") is None,
-        reason="separate #57 companion not installed; set LEELA_WATCHER_PYTHON to test its environment",
-    )
     def it_invalidates_real_early_mcp_and_cli_feedback_on_edit(tmp_path):
         python = os.environ.get('LEELA_WATCHER_PYTHON', sys.executable)
         ROOT = tmp_path / 'checkout'
