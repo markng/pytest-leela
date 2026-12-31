@@ -65,9 +65,11 @@ def describe_claude_channel_stdio():
 
                     try:
                         send(id=1, method="initialize", params={"protocolVersion": "2025-11-25"})
-                        assert read()["result"]["capabilities"] == {"experimental": {"claude/channel": {}}}
+                        assert read(20)["result"]["capabilities"] == {"experimental": {"claude/channel": {}}}
                         send(method="notifications/initialized")
-                        assert read(1.0) is None  # Never replay the preexisting survivor.
+                        # Do not rely on a fixed sleep for the MCP subprocess to start.
+                        # A replay of mutant 9 would fail the first ID assertion below.
+                        assert read(0.01 if opt_in else 1.0) is None
                         for mutant, verdict in [(10, "survived"), (11, "timeout"), (12, "killed")]:
                             event = row(mutant, verdict)
                             append(event)
