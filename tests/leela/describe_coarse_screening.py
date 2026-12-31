@@ -244,6 +244,18 @@ def describe_survivor_first_screening():
         assert ordinary.complete
         assert not any(is_coarse(m) for m, _ in calls)
 
+    @pytest.mark.parametrize("mode", ["screen", "exhaustive"])
+    def it_keeps_later_consumers_of_import_time_probes(synthetic_engine, mode):
+        target, calls, _ = synthetic_engine
+        selected = ["describe_x::it_imports", "describe_x::it_reads"]
+        coverage = CoverageMap()
+        coverage.add(str(target), 1, selected[0])
+        Engine(coarse_mode=mode).run(
+            [str(target)], pre_coverage_map=coverage, test_node_ids=selected
+        )
+        probes = [ids for mutant, ids in calls if is_coarse(mutant) and mutant.point.lineno == 1]
+        assert probes == [selected, selected]
+
     def it_uses_coverage_from_all_lines_of_a_coarse_statement():
         mutant = _probes("x = (\n    1 + 2\n)")[0]
         coverage = CoverageMap()

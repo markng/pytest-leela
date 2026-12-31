@@ -5,67 +5,66 @@ from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
-from pytest_leela.plugin import (
-    _SKIP_DIRS,
-    _apply_excludes,
-    _find_default_targets,
-    _find_target_files,
-    _is_test_file,
-    pytest_addoption,
-    pytest_configure,
-)
-
 
 def describe_is_test_file():
     DEFAULT_PATTERNS = ["test_*.py", "describe_*.py"]
 
     def it_detects_conftest_regardless_of_patterns():
         """conftest.py must always be excluded, even with empty patterns."""
+        from pytest_leela.plugin import _is_test_file
         assert _is_test_file("conftest.py", []) is True
         assert _is_test_file("conftest.py", DEFAULT_PATTERNS) is True
 
     def it_matches_fnmatch_patterns():
         """Patterns are matched using fnmatch semantics."""
+        from pytest_leela.plugin import _is_test_file
         assert _is_test_file("test_foo.py", DEFAULT_PATTERNS) is True
         assert _is_test_file("describe_utils.py", DEFAULT_PATTERNS) is True
         assert _is_test_file("foo_test.py", DEFAULT_PATTERNS) is False
 
     def it_respects_custom_patterns():
         """Custom patterns are applied instead of defaults."""
+        from pytest_leela.plugin import _is_test_file
         custom = ["describe_*.py"]
         assert _is_test_file("describe_utils.py", custom) is True
         assert _is_test_file("test_foo.py", custom) is False
 
     def it_allows_non_test_modules():
         """Regular source files are not flagged."""
+        from pytest_leela.plugin import _is_test_file
         assert _is_test_file("models.py", DEFAULT_PATTERNS) is False
         assert _is_test_file("app.py", DEFAULT_PATTERNS) is False
 
     def it_requires_exact_fnmatch_match():
         """fnmatch must match the full basename."""
+        from pytest_leela.plugin import _is_test_file
         assert _is_test_file("testing_utils.py", ["test_*.py"]) is False
 
 
 def describe_find_target_files():
     def it_returns_single_file_for_python_file(tmp_path):
+        from pytest_leela.plugin import _find_target_files
         target = tmp_path / "module.py"
         target.write_text("x = 1\n")
         result = _find_target_files(str(target), ["test_*.py", "describe_*.py"])
         assert result == [str(target.resolve())]
 
     def it_returns_empty_for_nonexistent_path():
+        from pytest_leela.plugin import _find_target_files
         result = _find_target_files(
             "/nonexistent/path/nope.py", ["test_*.py", "describe_*.py"]
         )
         assert result == []
 
     def it_returns_empty_for_non_python_file(tmp_path):
+        from pytest_leela.plugin import _find_target_files
         target = tmp_path / "data.txt"
         target.write_text("hello\n")
         result = _find_target_files(str(target), ["test_*.py", "describe_*.py"])
         assert result == []
 
     def it_finds_all_python_files_in_directory(tmp_path):
+        from pytest_leela.plugin import _find_target_files
         (tmp_path / "a.py").write_text("x = 1\n")
         (tmp_path / "b.py").write_text("y = 2\n")
         result = _find_target_files(str(tmp_path), ["test_*.py", "describe_*.py"])
@@ -73,6 +72,7 @@ def describe_find_target_files():
         assert basenames == ["a.py", "b.py"]
 
     def it_excludes_dunder_files_from_directory(tmp_path):
+        from pytest_leela.plugin import _find_target_files
         (tmp_path / "__init__.py").write_text("")
         (tmp_path / "real.py").write_text("x = 1\n")
         result = _find_target_files(str(tmp_path), ["test_*.py", "describe_*.py"])
@@ -81,6 +81,7 @@ def describe_find_target_files():
         assert "real.py" in basenames
 
     def it_finds_files_recursively(tmp_path):
+        from pytest_leela.plugin import _find_target_files
         sub = tmp_path / "pkg"
         sub.mkdir()
         (sub / "deep.py").write_text("z = 3\n")
@@ -92,6 +93,7 @@ def describe_find_target_files():
 
     def it_requires_both_is_file_and_py_extension(tmp_path):
         """The `and` condition: file must be an actual file AND end with .py."""
+        from pytest_leela.plugin import _find_target_files
         # A directory ending with .py should NOT be returned as a single file
         weird_dir = tmp_path / "notafile.py"
         weird_dir.mkdir()
@@ -103,6 +105,7 @@ def describe_find_target_files():
 
     def it_returns_list_not_none_for_directory(tmp_path):
         """Return value from directory branch must be a list, not None."""
+        from pytest_leela.plugin import _find_target_files
         (tmp_path / "mod.py").write_text("x = 1\n")
         result = _find_target_files(str(tmp_path), ["test_*.py", "describe_*.py"])
         assert isinstance(result, list)
@@ -110,6 +113,7 @@ def describe_find_target_files():
 
     def it_returns_list_not_none_for_file(tmp_path):
         """Return value from file branch must be a list, not None."""
+        from pytest_leela.plugin import _find_target_files
         f = tmp_path / "mod.py"
         f.write_text("x = 1\n")
         result = _find_target_files(str(f), ["test_*.py", "describe_*.py"])
@@ -118,6 +122,7 @@ def describe_find_target_files():
 
     def it_returns_empty_list_not_none_for_unknown(tmp_path):
         """Fallback return must be an empty list, not None."""
+        from pytest_leela.plugin import _find_target_files
         result = _find_target_files(
             str(tmp_path / "nonexistent"), ["test_*.py", "describe_*.py"]
         )
@@ -125,6 +130,7 @@ def describe_find_target_files():
         assert result is not None
 
     def it_excludes_test_files_from_directory(tmp_path):
+        from pytest_leela.plugin import _find_target_files
         (tmp_path / "models.py").write_text("x = 1\n")
         (tmp_path / "test_models.py").write_text("def test(): pass\n")
         (tmp_path / "describe_utils.py").write_text("def it_works(): pass\n")
@@ -139,6 +145,7 @@ def describe_find_target_files():
 
 def describe_find_default_targets():
     def it_finds_files_in_target_directory(tmp_path):
+        from pytest_leela.plugin import _find_default_targets
         target_dir = tmp_path / "target"
         target_dir.mkdir()
         (target_dir / "app.py").write_text("x = 1\n")
@@ -147,6 +154,7 @@ def describe_find_default_targets():
         assert "app.py" in result[0]
 
     def it_finds_files_in_src_directory(tmp_path):
+        from pytest_leela.plugin import _find_default_targets
         src_dir = tmp_path / "src"
         src_dir.mkdir()
         (src_dir / "lib.py").write_text("y = 2\n")
@@ -156,6 +164,7 @@ def describe_find_default_targets():
 
     def it_prefers_target_over_src(tmp_path):
         """'target' is checked before 'src'."""
+        from pytest_leela.plugin import _find_default_targets
         target_dir = tmp_path / "target"
         target_dir.mkdir()
         (target_dir / "from_target.py").write_text("a = 1\n")
@@ -168,6 +177,7 @@ def describe_find_default_targets():
         assert "from_src.py" not in basenames
 
     def it_excludes_dunder_files(tmp_path):
+        from pytest_leela.plugin import _find_default_targets
         src_dir = tmp_path / "src"
         src_dir.mkdir()
         (src_dir / "__init__.py").write_text("")
@@ -179,6 +189,7 @@ def describe_find_default_targets():
 
     def it_falls_back_to_rootpath_when_no_standard_dirs(tmp_path):
         """When neither src/ nor target/ exists, scan rootpath itself."""
+        from pytest_leela.plugin import _find_default_targets
         (tmp_path / "app.py").write_text("x = 1\n")
         result = _find_default_targets(tmp_path, ["test_*.py", "describe_*.py"])
         assert len(result) == 1
@@ -186,6 +197,7 @@ def describe_find_default_targets():
 
     def it_excludes_dunder_and_test_files_in_fallback_path(tmp_path):
         """Fallback rootpath scan excludes __init__.py and test files."""
+        from pytest_leela.plugin import _find_default_targets
         (tmp_path / "app.py").write_text("x = 1\n")
         (tmp_path / "__init__.py").write_text("")
         (tmp_path / "test_app.py").write_text("def test(): pass\n")
@@ -196,10 +208,12 @@ def describe_find_default_targets():
 
     def it_returns_empty_when_no_standard_dirs_and_no_py_files(tmp_path):
         """Empty rootpath with no .py files returns empty list."""
+        from pytest_leela.plugin import _find_default_targets
         result = _find_default_targets(tmp_path, ["test_*.py", "describe_*.py"])
         assert result == []
 
     def it_returns_list_not_none_when_dir_exists(tmp_path):
+        from pytest_leela.plugin import _find_default_targets
         src_dir = tmp_path / "src"
         src_dir.mkdir()
         (src_dir / "mod.py").write_text("x = 1\n")
@@ -209,6 +223,7 @@ def describe_find_default_targets():
 
     def it_finds_nested_files(tmp_path):
         """rglob finds .py files in subdirectories."""
+        from pytest_leela.plugin import _find_default_targets
         src_dir = tmp_path / "src"
         pkg = src_dir / "pkg"
         pkg.mkdir(parents=True)
@@ -218,6 +233,7 @@ def describe_find_default_targets():
         assert any("nested.py" in f for f in result)
 
     def it_excludes_test_files(tmp_path):
+        from pytest_leela.plugin import _find_default_targets
         src_dir = tmp_path / "src"
         src_dir.mkdir()
         (src_dir / "app.py").write_text("x = 1\n")
@@ -231,6 +247,7 @@ def describe_find_default_targets():
 
     def it_skips_venv_in_fallback(tmp_path):
         """Rootpath fallback must not recurse into .venv/."""
+        from pytest_leela.plugin import _find_default_targets
         venv_dir = tmp_path / ".venv" / "lib"
         venv_dir.mkdir(parents=True)
         (venv_dir / "six.py").write_text("x = 1\n")
@@ -242,6 +259,7 @@ def describe_find_default_targets():
 
     def it_skips_all_common_non_source_dirs_in_fallback(tmp_path):
         """Every directory in _SKIP_DIRS (except glob patterns) is skipped."""
+        from pytest_leela.plugin import _SKIP_DIRS, _find_default_targets
         exact_dirs = {d for d in _SKIP_DIRS if "*" not in d}
         for dirname in exact_dirs:
             d = tmp_path / dirname
@@ -254,6 +272,7 @@ def describe_find_default_targets():
 
     def it_skips_egg_info_dirs_in_fallback(tmp_path):
         """Directories matching *.egg-info are skipped in fallback."""
+        from pytest_leela.plugin import _find_default_targets
         egg_dir = tmp_path / "mypkg.egg-info"
         egg_dir.mkdir()
         (egg_dir / "PKG-INFO.py").write_text("x = 1\n")
@@ -265,6 +284,7 @@ def describe_find_default_targets():
 
     def it_skips_nested_skip_dirs_in_fallback(tmp_path):
         """Skip dirs nested deeper than top-level are also excluded."""
+        from pytest_leela.plugin import _find_default_targets
         nested = tmp_path / "pkg" / "node_modules" / "dep"
         nested.mkdir(parents=True)
         (nested / "index.py").write_text("x = 1\n")
@@ -276,6 +296,7 @@ def describe_find_default_targets():
 
     def it_does_not_skip_dirs_when_using_src_candidate(tmp_path):
         """The skip-dirs filter only applies to the fallback path, not src/."""
+        from pytest_leela.plugin import _find_default_targets
         src_dir = tmp_path / "src" / "build"
         src_dir.mkdir(parents=True)
         (src_dir / "builder.py").write_text("x = 1\n")
@@ -843,6 +864,7 @@ def describe_LeelaPlugin():
 
     def it_registers_leela_html_option():
         """--leela-html should be registered as a plugin option."""
+        from pytest_leela.plugin import pytest_addoption
         parser = MagicMock()
         group = MagicMock()
         parser.getgroup.return_value = group
@@ -862,6 +884,7 @@ def describe_LeelaPlugin():
 
     def it_activates_plugin_with_leela_html_only():
         """Plugin should register even without --leela when --leela-html is set."""
+        from pytest_leela.plugin import pytest_configure
         config = MagicMock()
         config.getoption.side_effect = lambda key, default=None: {
             "leela": False,
@@ -1108,11 +1131,13 @@ def describe_LeelaPlugin():
 
 def describe_apply_excludes():
     def it_returns_all_files_when_no_excludes():
+        from pytest_leela.plugin import _apply_excludes
         files = ["/root/a.py", "/root/b.py"]
         result = _apply_excludes(files, [], Path("/root"))
         assert result == files
 
     def it_filters_files_matching_pattern():
+        from pytest_leela.plugin import _apply_excludes
         files = [
             "/root/app.py",
             "/root/migrations/0001.py",
@@ -1122,6 +1147,7 @@ def describe_apply_excludes():
         assert result == ["/root/app.py"]
 
     def it_supports_multiple_exclude_patterns():
+        from pytest_leela.plugin import _apply_excludes
         files = [
             "/root/app.py",
             "/root/migrations/0001.py",
@@ -1134,27 +1160,32 @@ def describe_apply_excludes():
 
     def it_uses_relative_paths_for_matching():
         """Patterns match against paths relative to rootpath, not absolute."""
+        from pytest_leela.plugin import _apply_excludes
         files = ["/project/src/models.py"]
         # Pattern "src/models.py" should match relative path
         result = _apply_excludes(files, ["src/models.py"], Path("/project"))
         assert result == []
 
     def it_preserves_order():
+        from pytest_leela.plugin import _apply_excludes
         files = ["/root/c.py", "/root/a.py", "/root/b.py"]
         result = _apply_excludes(files, ["nonexistent*.py"], Path("/root"))
         assert result == ["/root/c.py", "/root/a.py", "/root/b.py"]
 
     def it_handles_wildcard_patterns():
+        from pytest_leela.plugin import _apply_excludes
         files = ["/root/foo.py", "/root/bar.py", "/root/baz.txt"]
         result = _apply_excludes(files, ["b*.py"], Path("/root"))
         assert result == ["/root/foo.py", "/root/baz.txt"]
 
     def it_returns_empty_when_all_excluded():
+        from pytest_leela.plugin import _apply_excludes
         files = ["/root/a.py", "/root/b.py"]
         result = _apply_excludes(files, ["*.py"], Path("/root"))
         assert result == []
 
     def it_handles_nested_directory_patterns():
+        from pytest_leela.plugin import _apply_excludes
         files = [
             "/root/pkg/sub/deep.py",
             "/root/pkg/top.py",
@@ -1164,6 +1195,7 @@ def describe_apply_excludes():
 
     def it_normalizes_path_separators_for_matching():
         """Paths are normalized to forward slashes before fnmatch."""
+        from pytest_leela.plugin import _apply_excludes
         # Simulate what would happen with backslash separators by
         # monkeypatching os.sep temporarily — on Unix os.sep is already '/'
         # so we verify the .replace(os.sep, "/") call is present by
@@ -1175,6 +1207,7 @@ def describe_apply_excludes():
     def it_normalizes_backslash_paths(monkeypatch):
         """When os.sep is backslash, relpath uses backslashes but
         patterns use forward slashes — normalization handles this."""
+        from pytest_leela.plugin import _apply_excludes
         import pytest_leela.plugin as plugin_mod
 
         original_relpath = os.path.relpath

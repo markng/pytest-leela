@@ -13,7 +13,6 @@ import pytest
 from pytest_leela import mutant_events
 from pytest_leela.html_report import generate_html_report
 from pytest_leela.models import Mutant, MutantTiming, MutationPoint, RunResult
-from pytest_leela.plugin import LeelaPlugin, pytest_configure
 
 
 def _read_events(path):
@@ -221,6 +220,7 @@ def describe_jsonl_cli():
 
 def describe_LeelaPlugin_event_sink():
     def it_registers_only_when_the_new_option_is_set():
+        from pytest_leela.plugin import pytest_configure
         for path in (None, "events.jsonl"):
             config = MagicMock()
             config.getoption.side_effect = lambda name, default=None: {
@@ -237,6 +237,7 @@ def describe_LeelaPlugin_event_sink():
     def it_streams_only_from_the_engine_timing_callback(
         tmp_path, monkeypatch, has_target
     ):
+        from pytest_leela.plugin import LeelaPlugin
         path = tmp_path / "events.jsonl"
         point = MutationPoint(
             str(tmp_path / "subject.py"), "subject", 2, 8, "BinOp", "Add", None
@@ -273,6 +274,7 @@ def describe_LeelaPlugin_event_sink():
 
     @pytest.mark.parametrize("html_mode", ["same", "late-link", "new", "existing"])
     def it_keeps_jsonl_separate_from_the_html_report(tmp_path, monkeypatch, html_mode):
+        from pytest_leela.plugin import LeelaPlugin
         path = tmp_path / "events.jsonl"
         html_path = path if html_mode == "same" else tmp_path / "report.html"
         old_content = "previous report" * 10_000
@@ -398,6 +400,7 @@ def describe_mutant_events():
 
 def describe_error_diagnostics():
     def it_flushes_runner_reason_without_changing_jsonl_v1(tmp_path, monkeypatch):
+        from pytest_leela.plugin import LeelaPlugin
         path = tmp_path / "events.jsonl"
         point = MutationPoint(
             str(tmp_path / "runner.py"), "runner", 126, 12, "Constant", "False", None
