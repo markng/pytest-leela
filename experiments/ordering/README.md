@@ -89,6 +89,8 @@ The validation extension included the following runs. These commands add separat
 ORDER_REPEAT_OFFSET=2 bench python-slugify validate baseline cheap combined random
 bench python-slugify once history learned learned-cost static adaptive cost
 ORDER_TEST_SEED=17 ORDER_REPEAT_OFFSET=1 bench cachetools once cheap baseline
+ORDER_TEST_SEED=17 ORDER_REPEAT_OFFSET=2 bench cachetools once cheap baseline
+/tmp/bench/bin/python -m experiments.ordering.ttl_check /path/to/cachetools
 /tmp/bench/bin/python -m experiments.ordering.random_selection /path/to/cachetools
 python -m experiments.ordering.replay
 python -m experiments.ordering.compare
@@ -98,3 +100,5 @@ python -m experiments.ordering.report
 The **replay command intentionally exits nonzero on the retained cachetools differences**. Read [the differences](data/discrepancies.json) and [the diagnosis](findings.md), then run compare and report separately. Each discrepancy records pilot and observed generation index, selected node IDs and status. A seeded repeat can differ from the original unseeded pilot. [Paired comparisons](data/paired.csv) compare a strategy to the same repeat and phase, falling back to the pilot if no baseline exists. Deltas subtract the reference. Negative elapsed-time differences and positive AUC differences favor the strategy. The witness columns restrict discovery to IDs with independently demonstrated behavior changes. A blank means no such observation. The exploratory once runs share reference repeat 0 and were collected separately. Do not interpret them as randomized paired trials.
 
 The inference traces include interrupted and failed calls. The Qwen attempt used larger context limits of 2400, 2000 and 600 characters for production, tests and fixtures. The smaller model used 650, 500 and 300. Only the first two SmolLM2 batches returned before the local server was stopped for latency and uniform scores. To reproduce that partial-availability condition stop the server after two responses. Normal use attempts every batch. Model runs that returned no scores are preserved as failure diagnostics and excluded from comparative rankings.
+
+The offline batch study uses a clean pilot checkout per library and makes no network calls. In the Leela root set `export PYTHONPATH="$PWD"`, then use `(cd /path/to/cachetools && /tmp/bench/bin/python -m experiments.ordering.batch_study cachetools)` and the equivalent command for python-slugify and inflection. The outputs count serialized JSON message bytes, not tokens.

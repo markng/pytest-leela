@@ -197,3 +197,50 @@ def describe_discovery_metrics():
         assert [e["index"] for e in before["events"]] == [
             e["index"] for e in after["events"]
         ]
+
+
+def describe_prompt_context():
+    def it_includes_the_selected_test_and_its_fixture_and_invalidates_a_changed_request(
+        tmp_path, monkeypatch
+    ):
+        configure(tmp_path, monkeypatch)
+        source = tmp_path / "sample.py"
+        source.write_text("def scale(x):\n    return x * 2\n")
+        (tmp_path / "conftest.py").write_text(
+            "import pytest\n@pytest.fixture\ndef value():\n    return 21\n"
+        )
+        test = tmp_path / "describe_sample.py"
+        test.write_text(
+            "def describe_scale():\n    def it_scales(value):\n        assert scale(value) == 42\n    def it_is_unrelated():\n        assert True\n"
+        )
+        row = {
+            "file": str(source),
+            "line": 2,
+            "col": 11,
+            "op": "Mult>Div",
+            "scope": "scale",
+            "cls": "",
+            "id": "0123456789",
+            "tests": [str(test) + "::describe_scale::it_scales"],
+        }
+        payload = llm.request([row], "fake")
+        evidence = json.loads(payload["messages"][1]["content"])
+        assert "scale(value)" in evidence["tests"][0]
+        assert "unrelated" not in evidence["tests"][0]
+        assert "return 21" in evidence["fixtures"][0]
+        assert "return x * 2" in evidence["production"][0]
+        reply = {
+            "choices": [{"message": {"content": '[{"id":"01234567","score":0.8}]'}}]
+        }
+        with patch.object(llm, "chat", return_value=reply) as chat:
+            assert llm.predict([row], {}) == {"0123456789": 0.8}
+            llm.predict([row], {})
+            assert chat.call_count == 1
+            llm.predict([dict(row, op="Mult>Add")], {})
+            assert chat.call_count == 2
+
+    def it_requires_explicit_opt_in_before_sending_code(monkeypatch):
+        monkeypatch.delenv("ORDER_SEND_CODE", raising=False)
+        with patch.object(llm, "chat") as chat, pytest.raises(ValueError):
+            llm.predict([], {})
+        chat.assert_not_called()

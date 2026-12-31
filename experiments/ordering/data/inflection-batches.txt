@@ -1,0 +1,26 @@
+{
+  "function": {
+    "batches": 15,
+    "candidates": 53,
+    "input_bytes": 25922,
+    "multiple_functions": 0,
+    "batches_with_tests": 15,
+    "batches_with_fixtures": 0
+  },
+  "class": {
+    "batches": 7,
+    "candidates": 53,
+    "input_bytes": 16104,
+    "multiple_functions": 6,
+    "batches_with_tests": 7,
+    "batches_with_fixtures": 0
+  },
+  "module": {
+    "batches": 7,
+    "candidates": 53,
+    "input_bytes": 16104,
+    "multiple_functions": 6,
+    "batches_with_tests": 7,
+    "batches_with_fixtures": 0
+  }
+}
