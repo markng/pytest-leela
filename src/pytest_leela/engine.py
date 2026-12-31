@@ -14,7 +14,7 @@ import tempfile
 import time
 from collections.abc import Callable
 
-from pytest_leela.ast_analysis import find_mutation_points
+from pytest_leela.ast_analysis import find_mutation_points, import_time_positions
 from pytest_leela.coverage_tracker import collect_coverage
 from pytest_leela.git_diff import changed_lines
 from pytest_leela.models import (
@@ -148,6 +148,7 @@ class Engine:
 
         # 1-4. For each target file: read source, find mutation points, enrich types
         all_mutants: list[Mutant] = []
+        import_time_mutants: set[int] = set()
         target_sources: dict[str, str] = {}
         module_to_file: dict[str, str] = {}
         total_pruned = 0
@@ -169,6 +170,7 @@ class Engine:
 
             # AST analysis
             points = find_mutation_points(source, abs_path, module_name)
+            eager_positions = import_time_positions(source)
 
             if diff_lines is not None:
                 file_lines = diff_lines.get(abs_path, set())
@@ -195,6 +197,8 @@ class Engine:
                             mutant_id=mutant_id,
                         )
                     )
+                    if (point.lineno, point.col_offset) in eager_positions:
+                        import_time_mutants.add(mutant_id)
                     mutant_id += 1
 
         total_mutants = len(all_mutants) + total_pruned
@@ -216,8 +220,14 @@ class Engine:
         known_user_modules = precompute_user_modules(scope)
         test_times = coverage_map.test_times if coverage_map is not None else None
 
+        # Import-time hits identify the first importer, not every consumer.
+        # Use the existing full-selection fallback for those mutants.
         mutant_test_ids = [
-            self._tests_for(mutant, coverage_map, test_node_ids)
+            self._tests_for(
+                mutant,
+                None if mutant.mutant_id in import_time_mutants else coverage_map,
+                test_node_ids,
+            )
             for mutant in all_mutants
         ]
 

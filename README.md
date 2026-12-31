@@ -58,9 +58,9 @@ for each mutant, and prints a summary. It does not edit your source files.
 | Verdict | Meaning |
 |---|---|
 | **killed** | A test caught the mutation, or a non-call-phase failure was causally confirmed. |
-| **survived** | Tests passed. Inspect the behavior and add a meaningful assertion if it should matter. |
+| **survived** | Tests passed with no observed child launch. Inspect the behavior and add a meaningful assertion if it should matter. |
 | **timeout** | A runner deadline, not evidence of an assertion kill. |
-| **error** | An inconclusive failure; no trustworthy verdict was obtained. |
+| **error** | No trustworthy verdict was obtained, including passing tests with unverified child mutation visibility. |
 
 The displayed score is **killed / (killed + survived)**; timeouts and errors are
 excluded. A high score is not proof of correctness. Surviving mutants fail the
