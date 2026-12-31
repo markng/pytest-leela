@@ -9,22 +9,22 @@ from pathlib import Path
 
 import pytest
 
-from pytest_leela.engine import _module_name_from_path
 
-
-@pytest.mark.parametrize("fallback", [False, True])
-@pytest.mark.parametrize(
-    ("relative", "expected"),
-    [
-        ("cf_init_target/__init__.py", "cf_init_target"),
-        ("parent/cf_init_target/__init__.py", "parent.cf_init_target"),
-        ("__init__.py", "__init__"),
-    ],
-)
-def test_import_identity(tmp_path, monkeypatch, fallback, relative, expected):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(sys, "path", ["/nonexistent"] if fallback else [str(tmp_path)])
-    assert _module_name_from_path(str(tmp_path / relative)) == expected
+def describe_package_import_identity():
+    @pytest.mark.parametrize("fallback", [False, True])
+    @pytest.mark.parametrize(
+        ("relative", "expected"),
+        [
+            ("cf_init_target/__init__.py", "cf_init_target"),
+            ("parent/cf_init_target/__init__.py", "parent.cf_init_target"),
+            ("__init__.py", "__init__"),
+        ],
+    )
+    def it_resolves_the_initializer_module(tmp_path, monkeypatch, fallback, relative, expected):
+        from pytest_leela.engine import _module_name_from_path
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(sys, "path", ["/nonexistent"] if fallback else [str(tmp_path)])
+        assert _module_name_from_path(str(tmp_path / relative)) == expected
 
 
 @pytest.mark.parametrize("layout", ["package", "nested", "standalone_init"])

@@ -450,6 +450,14 @@ class _ResultCollector:
             if isinstance(exc.__cause__, pytest.exit.Exception):
                 self.exit_ids.add(nodeid)
                 self.deliberate_exit = _conftest_exit_label(exc.__cause__)
+        elif isinstance(exc, SystemExit) and getattr(report, "when", None) not in (
+            "call", "setup", "teardown"
+        ):
+            # pytest 7 turns collection-time SystemExit into a collect report;
+            # newer pytest aborts with INTERNAL_ERROR. Neither is evidence of
+            # a test exercising the mutant, even if a clean control passes.
+            self.exit_ids.add(report.nodeid)
+            self.deliberate_exit = f"SystemExit during collection ({exc})"
         elif isinstance(exc, pytest.exit.Exception):
             # A test module that exits at import, as one that skips, or a
             # conftest collection hook that exits: no kill.
