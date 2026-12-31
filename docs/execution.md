@@ -25,6 +25,23 @@ mixin). The trade-off: if a model or admin module imports a function from your t
 module level, calls through that reference run the unmutated code, which shows up as a
 survivor, never as a fake kill.
 
+### Repeated Django sessions with `--reuse-db`
+
+pytest-django 4.14.0 skips database teardown with `--reuse-db`, leaving Django's
+live database NAME set to the last test name. In repeated in-process pytest
+sessions, a derived name can therefore grow (`test_`, `test_test_`, ...),
+eventually exceeding PostgreSQL's 63-byte identifier limit. This also happens
+with direct repeated `pytest.main()` calls without Leela loaded.
+
+The smallest effective workaround is a short, dedicated explicit
+`DATABASES[alias]["TEST"]["NAME"]` in test settings, leaving room for parallel
+worker suffixes. Never use a production database name. Fresh database runs
+also restore NAME but lose reuse. An embedding caller can instead close the
+test connection and restore both settings and connection NAME in `finally`.
+See the [synthetic comparison and exact lifecycle owner](
+investigations/a9b31d3e-django-test-database.md) for reproduction and limitations.
+This is separate from retained Django registry identity handling above.
+
 ### Installed packages are never reloaded
 
 Between mutants leela evicts the project's own modules so that mutated code is re-imported.
@@ -32,6 +49,42 @@ Installed packages are left loaded, even when the virtualenv sits inside the pro
 (uv's default `.venv`): anything under `sys.prefix`, `sys.base_prefix`, `site.getsitepackages()`,
 `site.getusersitepackages()`, or a `site-packages` / `dist-packages` directory. Re-importing them
 would break C extensions such as numpy, which CPython can load only once per process.
+
+## Child process observation
+
+Leela's mutation hook lives in the current interpreter. An exec, spawn or
+forkserver child can load the original bytes from the same path; parent coverage,
+a source hash and a passing child assertion do not prove mutated child execution.
+An explicit fork can inherit mutated bindings, but this alone is not a general
+child execution contract. Leela never forces fork, including on Python 3.14.
+
+During each inner pytest session (collection, setup, call and teardown), Leela
+observes public process-launch audit events and scopes a delegating observer around
+`multiprocessing.process.BaseProcess.start`. The latter also observes warm
+forkservers and Python versions whose internal multiprocessing spawn path lacks
+a public launch audit event. The method is restored in `finally`. The audit hook
+is installed once and remains inert outside observation scopes; it retains only
+an event name, never command arguments, paths or environment values. Test-created
+threads are included. Forked copies cannot update the parent's observation.
+
+A launch **attempt** is enough to make an otherwise passing result unverified;
+there is no claim to know which child imported which module. This intentionally
+trades some genuine survivors for explicit, non-scoring errors. Direct assertion
+failures (including checked child failures) and existing timeout handling are
+unchanged. No source materialization, transport hook, isolation backend, new
+status, schema, execution option or deadline change is introduced.
+
+Limits: this is not a process sandbox or exhaustive child detector. Native
+extensions bypassing Python launch APIs, remote workers, processes launched
+before the session, retained references to the original multiprocessing start
+method, custom start implementations and later detached activity may be
+unobservable. Lack of a launch observation is not proof of child-free execution.
+Parent-only coverage selection also remains unchanged: child-only lines may have
+no covering tests and never reach the runner. These cases are separate from an
+explicitly selected, passing child test whose mutant attempt is now unscored.
+For behavior and accounting see [results](results.md#passing-tests-that-launch-children).
+The [public reproduction and validation](investigations/3be19bda/implementation.md)
+distinguishes the native result from the independently materialized cold oracle.
 
 ## Historical Python API
 

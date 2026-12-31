@@ -1,133 +1,80 @@
-# Synthetic producer: local MCP live-feedback probe
+# Synthetic stdio MCP producer (Pith 1b071f43)
 
-This is an isolated, opt-in experiment, **not an independent production
-architecture decision**. It owns only this directory and
-`tests/leela/describe_synthetic_mcp.py`. Do not merge a second watcher architecture
-without a decision with the #57 owner. No watcher, line-selection, project Pi,
-packaging/version, lockfile, release 0.26.1, or traditional CI changes are needed.
-All new tests, including the generated fixture, use pytest-describe.
+Isolated, opt-in proof using Leela's incremental JSONL v2 writer and SDK stdio
+resources/subscriptions. **Not a production MCP or watcher architecture.** No
+changes to `src/`, pytest CLI/defaults, dependencies, lockfile, release or CI.
+The separate watcher (#57) and read-only MCP (#114) are not merged. The fixed
+fixture/probe originated in the independent proof bundle preserved in #114
+(`de55f01`); this version adds progress and stream checks.
 
-## Run the actual client verification
+Canonical guidance: `../../AGENTS.md` and `../../docs/reports.md`. All new/touched
+and generated tests must use pytest-describe (`describe_*` / `it_*`), retain
+assertions and have actual collection verified. Pass this convention to
+contributors, replay operators and publication handoffs.
 
-Use Python >=3.12. From the repository root, in a disposable virtual environment:
-
-```sh
-python -m pip install -e '.[dev]' 'mcp==1.30.0'
-python -m pytest tests/leela/describe_synthetic_mcp.py --collect-only -q
-python -m pytest tests/leela/describe_synthetic_mcp.py -q
-```
-
-The MCP SDK is deliberately **not** a pytest-leela dependency. Without it only the
-live SDK example is skipped; projection tests still run. Publication verification
-must install it and require **13 passed**, not a skipped live test.
-
-For released-artifact verification, install `pytest-leela==0.26.0`,
-`pytest-describe`, and `mcp==1.30.0` in a separate environment, then run:
+## Verify (Python 3.12+, repository root)
 
 ```sh
-python -m pytest -o pythonpath=. tests/leela/describe_synthetic_mcp.py -q
+python -m pip install -e '.[dev,django]' 'mcp==1.30.0'
+python -m pytest --collect-only -q tests/leela/describe_synthetic_mcp.py
+python -m pytest -q tests/leela/describe_synthetic_mcp.py
 ```
 
-The `pythonpath` override prevents this repository's `src/` from shadowing the
-installed release. Both variants were actually exercised, not just mocked.
+Require **28 passed**, including the real SDK test, not a skipped live test.
+MCP is an explicitly installed example dependency, not a package dependency.
+Run from source; this is not an installed package API.
 
-The client creates and commits one synthetic checkout. It starts the SDK stdio
-server, initializes MCP, lists and subscribes to `leela://synthetic/live`, receives
-resource-updated notifications, and reads typed-identity JSON snapshots. The
-producer is a real fixed pytest invocation using released `--leela-jsonl` v2,
-not fabricated JSONL. It contains three assignment mutants:
+The client initializes, lists/subscribes to `leela://synthetic/live`, receives
+invalidations and reads JSON snapshots. A fixed, real pytest command runs three
+assignment mutants in a new committed synthetic Git checkout:
 
-1. An exercised but unasserted value really survives.
-2. A mutation-dependent 0.3-second sleep precedes an actual assertion failure.
-   A marker confirms the assertion path; JSONL must report `killed`, not timeout.
-3. A barrier holds the last mutant open until the client has verified both first
-   results, then the client releases it and checks the third completion.
+1. An exercised value without an assertion survives.
+2. A mutation-dependent 0.3-second sleep precedes a real assertion kill; a local
+   marker confirms the assertion path and the verdict must be `killed`.
+3. A barrier holds the last mutant until the client verifies **exactly survivor
+   plus slow kill**, with scope, file/operator and runner wall time.
 
-The barrier has a 30-second fixture guard; Leela's own deadline may fire sooner.
-Neither is a slow-kill signal. The bounded client fails rather than claiming
-success if the final mutant finishes early or the guard/deadline is reached.
+The client releases the barrier, checks three completions and pytest exit 1.
+A bounded guard is not a slow-kill signal. The test fails if mutant 3 finishes
+early. Unit checks cover fast kills, timeouts, errors, obsolete revisions/runs,
+supersession, partial UTF-8/JSON, conflicting duplicates and private extensions.
 
-## Semantics and boundaries
+## Contract and deliberate limits
 
-- Stable identity is `(resolved checkout, git HEAD revision, UUID run, mutant_id)`.
-  The checkout starts fresh, source bytes must match the fixed fixture and HEAD,
-  and one server owns one immutable generation. No cached prior JSONL is reused.
-- `verdict` remains the schema-v2 verdict. `signal=slow_kill` is a separate soft
-  annotation **only** for completed `killed` records with elapsed wall time at
-  least `soft_time_threshold_seconds` (default 0.1). This is not a timeout,
-  performance SLA, hanging-test detector, or proof of CPU cost. Process and test
-  setup contribute to elapsed time. Host load can change classifications.
-- Survivors, errors, timeouts, fast kills and obsolete generations cannot become
-  slow kills. The fixture's second kill has deliberate delay and assertion-path
-  evidence. JSONL has no killing-test identity; none is inferred or exposed.
-- Metadata is identity, source location/module, original/replacement operator,
-  verdict and elapsed time, plus the explicit soft annotation/threshold. No
-  source text, test names, error bodies or environment is served.
-- Dedup is per mutant within the immutable generation. Incomplete JSONL lines
-  are buffered. Notifications are invalidations; read returns the current
-  snapshot. Resubscription does not replay notifications. A new stdio connection
-  uses a fresh prepared checkout/run and starts empty; reusing a used checkout
-  fails closed rather than emitting stale events.
-- Only stdio transport is instantiated. There is no HTTP/public listener, tool
-  endpoint, arbitrary command interface, resource template or path parameter.
-  Unknown resource URIs (including traversal-shaped URIs) fail. Source paths
-  from JSONL are validated against the single target and never opened.
-- Producer arguments are fixed. Its environment is reduced to PATH/LANG and
-  explicit pytest plugin settings: only Leela and pytest-describe are enabled.
-  No provider calls, credentials, or credential changes are involved.
-- This is a trusted disposable local fixture, **not a hostile-code sandbox**.
-  Do not point it at user projects or allow another user to modify its checkout.
-  SDK/pytest diagnostics stay on stderr or in the local producer log, not stdio
-  protocol output. Disconnect terminates the producer; errors surface on reads.
+- Identity: `(resolved checkout, HEAD revision, UUID run, mutant_id)`. Fixed
+  files must match HEAD. One immutable generation per connection; **no durable
+  same-run resume**. Reconnect requires a fresh prepared checkout/new identity;
+  used checkouts fail closed. Resubscription retains the same identity.
+- Notifications invalidate resources, not exactly-once events. Reads are
+  cumulative snapshots; deduplicate on the whole scoped key. The test checks
+  repeated-read/resubscribe dedup and a new connection reusing mutant integers
+  under a different identity. No stale JSONL is reused.
+- `signal=slow_kill` annotates completed `killed` rows at/above the positive
+  finite soft threshold (default .1s), never timeout/error. It does not rewrite
+  verdicts or imply a deadline, SLA or CPU measurement. Generic v2 cannot prove
+  assertion evidence; this fixed fixture separately verifies the assertion path.
+  Do not generalize to arbitrary project kills without explicit evidence.
+- Progress: `idle`, `running`, `process-exited` (exit 0/1), `failed` (other exit or
+  truncated final output). Supersession invalidates the projection and rejects
+  late rows. There is **no edit watcher**: supersession is a tested seam, not an
+  automatic revision-change detector. Disconnect terminates the child.
+- `completion_verified` is always false, even on exit 0. Exit 1 can mean survivors
+  or errors; inspect verdicts/logs. Decoder exceptions fail reads with a fixed
+  diagnostic. Partial lines wait; final output is drained before exit reporting.
+- Wire metadata is whitelisted. No source text, test names, exception bodies,
+  environment or credentials. All fixture data is synthetic. Stdio only: no
+  listener, tools, prompts, resource templates or arbitrary commands/paths.
+  Unknown URIs fail. Subscribe starts only the fixed pytest command, with only
+  Leela and pytest-describe enabled. Logs stay local, stdout stays protocol.
+- Trusted disposable local fixture only, **not a hostile-code sandbox**.
 
-## Optional manual launch
-
-From the repository root (choose a nonexistent checkout path):
+## Optional manual launch (repository root)
 
 ```sh
 python -m examples.leela_synthetic.probe prepare /tmp/leela-synthetic-unique
 python -m examples.leela_synthetic.probe serve /tmp/leela-synthetic-unique
 ```
 
-Attach a stdio MCP client to the second command; subscribing starts the producer.
-After reading both early results and checking `blocked` exists, the local test
-harness—not an MCP command—creates `release` in that checkout. Prefer the
-pytest client above for bounded verification and automatic cleanup. Remove the
-entire disposable checkout afterward. No release or GitHub push occurs here.
-
-## Verification and publication handoff
-
-Canonical public `markng/pytest-leela` main was verified by `git ls-remote` as
-`04c3b31588cc3ce6bcdcf04151411ce19190674c`. Public tag `v0.26.0` is
-`b982be61bc44e407f76c9a3d21766f301b594576`. Its JSONL writer has no difference
-from main; a separately installed PyPI 0.26.0 writer was also byte-identical.
-The real stdio client passed against **both main and installed PyPI 0.26.0**.
-
-Checks performed:
-
-- 13 new pytest-describe examples collected; all 13 pass including live SDK.
-- 32 focused synthetic + existing mutant-event tests pass.
-- Existing source mypy: success, 23 files.
-- Clean committed-source archive: wheel and sdist build successfully; both pass
-  `scripts/check_distribution.py`. An initial build in the tool-populated
-  worktree included local runtime symlinks and failed; rebuilding the clean
-  archive resolved it without packaging changes.
-- Broad suite partition: 1745 passed / 7 skipped with
-  `pytest -n 8 -q -k 'not test_timeout_events and not test_runner_deadline'`;
-  the excluded files separately pass: 80 timeout-event tests and 17 runner
-  deadline tests. Total: 1842 passed, 7 skipped across the partitions.
-- Monolithic full-suite attempts hit the execution tool's wall-clock limit;
-  the partitioned runs above completed. No CI configuration was changed.
-- An early diagnostic basetemp under the repository caused pytest root discovery
-  to break existing CLI fixtures. Standard external temporary directories pass;
-  the new synthetic checkout has its own pytest config to avoid inheriting root.
-
-Publication blocker: no Pith interface, GitHub CLI, or credentials are available
-in this checkout. `origin` points at an unavailable input bundle, not GitHub.
-A dry-run push to the canonical HTTPS repository failed with
-`could not read Username for 'https://github.com'`. No credential search or
-widening was attempted. Therefore ticket ownership/status updates, watcher-owner
-coordination, remote checks and a normal ready PR **could not be verified or
-published**. The local branch is `worker/1b071f43-synthetic-mcp`; publish it through
-the normal authorized workflow when available. Do not mark the ticket complete
-or merge an architecture decision on the strength of the local probe alone.
+Attach a stdio client to the second command. After reading the first two results
+and verifying `blocked`, a local harness (not an MCP command) creates `release`
+in that checkout. Prefer the automated bounded test with cleanup.

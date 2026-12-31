@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+python_functions = ["describe_*", "it_*"]
+[tool.pytest-leela]
+operators = ["assignment"]

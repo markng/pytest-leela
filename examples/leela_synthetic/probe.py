@@ -1,7 +1,6 @@
 """Opt-in stdio experiment, not the #57 watcher or a production architecture."""
 import argparse
 import asyncio
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -9,7 +8,7 @@ import sys
 import uuid
 
 from examples.leela_synthetic.fixture import FILES, prepare
-from examples.leela_synthetic.projection import Projection, RunIdentity
+from examples.leela_synthetic.projection import JsonlTail, Projection, RunIdentity
 
 URI = "leela://synthetic/live"
 
@@ -54,24 +53,21 @@ async def serve(checkout: Path, threshold: float) -> None:
                      "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
                      "PYTEST_PLUGINS": "pytest_describe.plugin"},
             )
-            offset = 0
-            pending = b""
+            projection.start()
+            if subscribed:
+                await session.send_resource_updated(types.AnyUrl(URI))
+            tail = JsonlTail()
             while True:
-                if events.exists():
-                    with events.open("rb") as stream:
-                        stream.seek(offset)
-                        chunk = stream.read()
-                        offset += len(chunk)
-                    pending += chunk
-                    while b"\n" in pending:
-                        line, pending = pending.split(b"\n", 1)
-                        if projection.accept(json.loads(line), identity) and subscribed:
-                            await session.send_resource_updated(types.AnyUrl(URI))
-                if process.returncode is not None:
+                # Observe exit before the final drain, not after: no lost last row.
+                exited = process.returncode is not None
+                if tail.read(events, projection) and subscribed:
+                    await session.send_resource_updated(types.AnyUrl(URI))
+                if exited:
                     break
                 await asyncio.sleep(0.01)
-            if pending or process.returncode != 0:
-                raise RuntimeError("producer failed; inspect local producer.log")
+            projection.finish(process.returncode, truncated=bool(tail.pending))
+            if subscribed:
+                await session.send_resource_updated(types.AnyUrl(URI))
 
     def require_uri(uri):
         if str(uri) != URI:
@@ -86,7 +82,9 @@ async def serve(checkout: Path, threshold: float) -> None:
     async def read_resource(uri):
         require_uri(uri)
         if task is not None and task.done() and not task.cancelled():
-            task.result()  # Surface producer errors rather than serving silent success.
+            if task.exception() is not None:
+                # Decoder exceptions may contain private source or paths.
+                raise ValueError("synthetic producer failed; inspect local producer.log")
         return [ReadResourceContents(content=projection.snapshot(),
                                      mime_type="application/json")]
 
@@ -111,12 +109,16 @@ async def serve(checkout: Path, threshold: float) -> None:
             options.capabilities.resources.subscribe = True
             await server.run(reader, writer, options)
     finally:
-        if process is not None and process.returncode is None:
-            process.terminate()
-            await process.wait()
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+        if process is not None and process.returncode is None:
+            process.terminate()
+            try:
+                await asyncio.wait_for(process.wait(), timeout=5)
+            except TimeoutError:
+                process.kill()
+                await process.wait()
 
 
 def main():

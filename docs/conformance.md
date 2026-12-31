@@ -67,6 +67,11 @@ checkout. No new tests are needed to duplicate the cases above.
 
 ## Unmeasured scope and external adapter gate
 
+**Later focused public evidence:** the recognized reference was subsequently supplied
+and verified for released 0.26.2. See the [public PyMutBench investigation](investigations/57adb139-public-pymutbench-0262.md).
+The historical source blocker below applies to this v0.25.3 guide, not that later run.
+The later run is not a full-corpus score.
+
 No external PyMutBench corpus was run for this guide. Public
 [#79](https://github.com/markng/pytest-leela/pull/79) names a pinned PyMutBench
 `cf_init_target` fixture, but the available public issue/PR evidence does not
