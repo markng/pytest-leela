@@ -80,3 +80,21 @@ python -m experiments.ordering.report
 ```
 
 For another provider choose an authorized chat-completions URL and model, with ORDER_API_KEY supplied through the environment when needed. Set real input/output prices per million tokens or leave both unset for unknown cost. No keys or endpoints are recorded in results. Group by function, class or module, up to eight candidates per batch. infer runs cold and warm on the already-generated inventory. bench also accepts llm and hybrid as strategies with a configured provider. Prefer separate inference plus replay to avoid exposing credentials to test processes.
+
+### Extended checks and audit
+
+The validation extension included the following runs. These commands add separate traces to the same directory. The first two live repeats used the original source extractor on slugify. Later repeats cache the AST definitions per file and reuse test context across parameters. The scores are unchanged. The second cachetools pair uses the minimal environment, unlike the dev-environment pilot. The test seed controls Python random independently of both hash seed and scheduling seed.
+
+```sh
+ORDER_REPEAT_OFFSET=2 bench python-slugify validate baseline cheap combined random
+bench python-slugify once history learned learned-cost static adaptive cost
+ORDER_TEST_SEED=17 ORDER_REPEAT_OFFSET=1 bench cachetools once cheap baseline
+/tmp/bench/bin/python -m experiments.ordering.random_selection /path/to/cachetools
+python -m experiments.ordering.replay
+python -m experiments.ordering.compare
+python -m experiments.ordering.report
+```
+
+The **replay command intentionally exits nonzero on the retained cachetools differences**. Read [the differences](data/discrepancies.json) and [the diagnosis](findings.md), then run compare and report separately. Each discrepancy records pilot and observed generation index, selected node IDs and status. A seeded repeat can differ from the original unseeded pilot. [Paired comparisons](data/paired.csv) compare a strategy to the same repeat and phase, falling back to the pilot if no baseline exists. Deltas subtract the reference. Negative elapsed-time differences and positive AUC differences favor the strategy. The witness columns restrict discovery to IDs with independently demonstrated behavior changes. A blank means no such observation. The exploratory once runs share reference repeat 0 and were collected separately. Do not interpret them as randomized paired trials.
+
+The inference traces include interrupted and failed calls. The Qwen attempt used larger context limits of 2400, 2000 and 600 characters for production, tests and fixtures. The smaller model used 650, 500 and 300. Only the first two SmolLM2 batches returned before the local server was stopped for latency and uniform scores. To reproduce that partial-availability condition stop the server after two responses. Normal use attempts every batch. Model runs that returned no scores are preserved as failure diagnostics and excluded from comparative rankings.

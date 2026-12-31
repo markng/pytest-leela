@@ -1,0 +1,50 @@
+{
+  "0": [
+    "tests.test_rr.RRCacheTest.test_missing",
+    "tests.test_rr.RRCacheTest.test_pickle",
+    "tests.test_rr.RRCacheTest.test_popitem",
+    "tests.test_rr.RRCacheTest.test_rr",
+    "tests.test_rr.RRCacheTest.test_rr_getsizeof",
+    "tests.test_rr.RRCacheTest.test_rr_update_existing"
+  ],
+  "1": [
+    "tests.test_rr.RRCacheTest.test_getsizeof_param",
+    "tests.test_rr.RRCacheTest.test_insert",
+    "tests.test_rr.RRCacheTest.test_missing",
+    "tests.test_rr.RRCacheTest.test_pickle",
+    "tests.test_rr.RRCacheTest.test_popitem",
+    "tests.test_rr.RRCacheTest.test_rr",
+    "tests.test_rr.RRCacheTest.test_rr_getsizeof",
+    "tests.test_rr.RRCacheTest.test_rr_update_existing"
+  ],
+  "2": [
+    "tests.test_rr.RRCacheTest.test_getsizeof_param",
+    "tests.test_rr.RRCacheTest.test_getsizeof_subclass",
+    "tests.test_rr.RRCacheTest.test_insert",
+    "tests.test_rr.RRCacheTest.test_popitem",
+    "tests.test_rr.RRCacheTest.test_rr",
+    "tests.test_rr.RRCacheTest.test_rr_getsizeof",
+    "tests.test_rr.RRCacheTest.test_rr_update_existing"
+  ],
+  "3": [
+    "tests.test_rr.RRCacheTest.test_getsizeof_param",
+    "tests.test_rr.RRCacheTest.test_getsizeof_subclass",
+    "tests.test_rr.RRCacheTest.test_insert",
+    "tests.test_rr.RRCacheTest.test_missing",
+    "tests.test_rr.RRCacheTest.test_pickle",
+    "tests.test_rr.RRCacheTest.test_popitem",
+    "tests.test_rr.RRCacheTest.test_rr",
+    "tests.test_rr.RRCacheTest.test_rr_getsizeof",
+    "tests.test_rr.RRCacheTest.test_rr_update_existing"
+  ],
+  "17": [
+    "tests.test_rr.RRCacheTest.test_getsizeof_subclass",
+    "tests.test_rr.RRCacheTest.test_insert",
+    "tests.test_rr.RRCacheTest.test_missing",
+    "tests.test_rr.RRCacheTest.test_pickle",
+    "tests.test_rr.RRCacheTest.test_popitem",
+    "tests.test_rr.RRCacheTest.test_rr",
+    "tests.test_rr.RRCacheTest.test_rr_getsizeof",
+    "tests.test_rr.RRCacheTest.test_rr_update_existing"
+  ]
+}

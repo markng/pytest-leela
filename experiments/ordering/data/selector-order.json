@@ -410,5 +410,417 @@
         "test_inflection.py::test_uncountability[species]"
       ]
     ]
+  },
+  "inflection-combined-0-warm": {
+    "3a9883ad2ed03daa3046284e2101e7ad3b4f19bfea37f1294ef8f6a06c184592": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "c5eb23db121eba99c90a5a1e6a74b45475c53aa0c284ac19c8f984812fe2d026": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "b3af444ea14b00f0df58d6fbe4aca4baf7e9ae5c2f5dbc2a3cca384e9b41545c": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "781e21f1cc99ea5221d151617757388203e09557ea048813e870e54230ad4005": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "cd78a63fcfc562918ebba36e186f1025fddafe52a3eea79078ee3902a805fba5": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "38c79ce39ae1497235c003d9e9ed5592c5f907ff0166f97698a8a4d7aeae127a": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "39c3a60eb8269db2a77832f886826d25432966e6db8cf08ca5fa5d583f21a61b": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "98c2d6c6be8f17641b905d76164f0da07fd4d359981e662dcda7aeef1da24a60": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "ed77b546e3de2ba663de9e1f540b5ea7d63e7e9237b55d87cf1c59a648f92378": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "466b629c5c9144d95d3d634a6d471b69d8b6cd0c7a7c56814104c0b16b561b45": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "8972b299f5930f44ddecd6a2afac31026d7c4c2a3740ce43dbbe62e9831fe455": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "e4ac3dc37629b32aff77c98b0d64579789fc351641df69d01207a3a529b9463c": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "b735951b9b009b9b426f17e67615e8fab9752b73e93b62aadfcd6c55e2fe0d14": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "ce60907ec179eae1ef37e704dabae6c95a80253218b9b976204a4972abd5d494": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "fd4ed5638bfaa7aadb67928edb014cb93315b3702b4d459e73ee4cd3397dd4c7": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "86af00211fa756cd9a5a659f8d4fbb8415b42584bd4038ac2f26b971bb8c934a": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "b1b8789e5f58baf987f68c5265e896d9e1942afc64d5336219eb030b48d46b72": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ]
+  },
+  "inflection-combined-1-cold": {
+    "3a9883ad2ed03daa3046284e2101e7ad3b4f19bfea37f1294ef8f6a06c184592": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "c5eb23db121eba99c90a5a1e6a74b45475c53aa0c284ac19c8f984812fe2d026": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "b3af444ea14b00f0df58d6fbe4aca4baf7e9ae5c2f5dbc2a3cca384e9b41545c": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "781e21f1cc99ea5221d151617757388203e09557ea048813e870e54230ad4005": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "cd78a63fcfc562918ebba36e186f1025fddafe52a3eea79078ee3902a805fba5": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "38c79ce39ae1497235c003d9e9ed5592c5f907ff0166f97698a8a4d7aeae127a": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "39c3a60eb8269db2a77832f886826d25432966e6db8cf08ca5fa5d583f21a61b": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "98c2d6c6be8f17641b905d76164f0da07fd4d359981e662dcda7aeef1da24a60": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "ed77b546e3de2ba663de9e1f540b5ea7d63e7e9237b55d87cf1c59a648f92378": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "466b629c5c9144d95d3d634a6d471b69d8b6cd0c7a7c56814104c0b16b561b45": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "8972b299f5930f44ddecd6a2afac31026d7c4c2a3740ce43dbbe62e9831fe455": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "e4ac3dc37629b32aff77c98b0d64579789fc351641df69d01207a3a529b9463c": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "b735951b9b009b9b426f17e67615e8fab9752b73e93b62aadfcd6c55e2fe0d14": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "ce60907ec179eae1ef37e704dabae6c95a80253218b9b976204a4972abd5d494": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "fd4ed5638bfaa7aadb67928edb014cb93315b3702b4d459e73ee4cd3397dd4c7": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "86af00211fa756cd9a5a659f8d4fbb8415b42584bd4038ac2f26b971bb8c934a": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ],
+    "b1b8789e5f58baf987f68c5265e896d9e1942afc64d5336219eb030b48d46b72": [
+      [
+        3,
+        "test_inflection.py::test_uncountability[species]",
+        "test_inflection.py::test_uncountability[rice]"
+      ],
+      [
+        4,
+        "test_inflection.py::test_uncountability[rice]",
+        "test_inflection.py::test_uncountability[species]"
+      ]
+    ]
   }
 }

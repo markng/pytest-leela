@@ -190,7 +190,7 @@ def main():
             strategy, repeat, phase = name[len(p) + 1 :].rsplit("-", 2)
             record("live", strategy, load(name), phase, int(repeat))
     with (DATA / "metrics.csv").open("w") as f:
-        w = csv.DictWriter(f, fieldnames=list(results[0]))
+        w = csv.DictWriter(f, fieldnames=list(results[0]), lineterminator="\n")
         w.writeheader()
         w.writerows(results)
     (DATA / "discrepancies.json").write_text(json.dumps(diff, indent=2) + "\n")

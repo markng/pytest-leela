@@ -1,14 +1,26 @@
 {
   "None": {
     "exit": 0,
-    "summary": "220 passed in 1.66s",
-    "witness": "('b', 2) ('c', 3)",
+    "summary": "220 passed in 6.28s",
+    "witness": "(2, 'less frequent')\n('b', 2) ('c', 3)",
+    "error": ""
+  },
+  "54": {
+    "exit": 0,
+    "summary": "220 passed in 5.21s",
+    "witness": "(1, 'more frequent')\n('b', 2) ('c', 3)",
     "error": ""
   },
   "70": {
     "exit": 0,
-    "summary": "220 passed in 2.28s",
-    "witness": "",
-    "error": "e>\n  File \"/tmp/tmpqdhy9oeg/src/cachetools/__init__.py\", line 321, in popitem\n    return (key, self.pop(key))\n                 ^^^^^^^^^^^^^\n  File \"/tmp/tmpqdhy9oeg/src/cachetools/__init__.py\", line 114, in pop\n    raise KeyError(key)\nKeyError: 'b'\n"
+    "summary": "220 passed in 2.53s",
+    "witness": "(2, 'less frequent')",
+    "error": "e>\n  File \"/tmp/tmpchon4vjt/src/cachetools/__init__.py\", line 321, in popitem\n    return (key, self.pop(key))\n                 ^^^^^^^^^^^^^\n  File \"/tmp/tmpchon4vjt/src/cachetools/__init__.py\", line 114, in pop\n    raise KeyError(key)\nKeyError: 'b'\n"
+  },
+  "147": {
+    "exit": 0,
+    "summary": "220 passed in 3.39s",
+    "witness": "(2, 'less frequent')\n('b', 2) ('c', 3)",
+    "error": ""
   }
 }

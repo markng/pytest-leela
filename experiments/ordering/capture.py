@@ -1,6 +1,8 @@
 """Single-process pytest entry point. Run only inside a disposable checkout."""
 
 import json
+import os
+import random
 import subprocess
 import sys
 import time
@@ -101,6 +103,9 @@ def run(output, strategy, history, args):
         meta["pruned"] = result.mutants_pruned
         return result
 
+    if seed := os.getenv("ORDER_TEST_SEED"):
+        meta["test_seed"] = int(seed)
+        random.seed(meta["test_seed"])
     Engine.run = wrapped
     try:
         code = pytest.main(args)
