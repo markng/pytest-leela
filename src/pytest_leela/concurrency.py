@@ -17,6 +17,7 @@ import pytest
 
 class WorkerObservation:
     def __init__(self) -> None:
+        self.isolated = False
         self.peak = 0
         self.unknown = False
         self.xdist = False
@@ -41,6 +42,13 @@ def observe_workers() -> Generator[WorkerObservation]:
         yield observation
     finally:
         _current.reset(token)
+
+
+def record_isolation() -> None:
+    observation = _current.get()
+    if observation is not None:
+        observation.isolated = True
+        observation.unknown = True
 
 
 class _WorkerProbe:

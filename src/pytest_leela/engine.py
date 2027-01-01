@@ -31,6 +31,7 @@ from pytest_leela.operators import build_allowed_keys, count_pruned, mutations_f
 from pytest_leela.resources import ResourceLimits, apply_limits, is_memory_ok
 from pytest_leela.runner import (
     ProjectModuleScope,
+    _django_registry_module_names,
     _prepare_source_bytecode,
     precompute_user_modules,
     run_baseline,
@@ -231,14 +232,18 @@ class Engine:
             for mutant in all_mutants
         ]
 
-        # 9. Prove the tests pass with no mutation applied, through the same
-        # in-process path every mutant uses.  Otherwise a test that fails
-        # for an unrelated reason would score every mutant as killed.
+        # 9. Check the unmutated baseline in each execution mode in use.
+        # A test failing only in a spawned interpreter is not a kill.
         runnable = len(all_mutants)
         if all_mutants:
             if on_progress is not None:
                 on_progress(MutationProgress("baseline", 0, runnable, total_pruned))
-            self._check_baseline(mutant_test_ids, test_dir, known_user_modules, scope)
+            registry = _django_registry_module_names()
+            selections: dict[bool, list[list[str] | None]] = {}
+            for mutant, ids in zip(all_mutants, mutant_test_ids):
+                selections.setdefault(mutant.point.module_name in registry, []).append(ids)
+            for isolated, selected in selections.items():
+                self._check_baseline(selected, test_dir, known_user_modules, scope, isolated)
 
         # Partition only after the complete selector baseline has passed.
         if shard is not None:
@@ -365,6 +370,7 @@ class Engine:
         test_dir: str | None,
         known_user_modules: frozenset[str],
         scope: ProjectModuleScope,
+        isolated: bool = False,
     ) -> None:
         """Raise BaselineFailure unless every selected test passes unmutated.
 
@@ -375,7 +381,9 @@ class Engine:
         baseline_ids: list[str] | None = None
         if all(ids is not None for ids in mutant_test_ids):
             baseline_ids = sorted({t for ids in mutant_test_ids for t in ids or ()})
-        session = run_baseline(baseline_ids, test_dir, known_user_modules, scope)
+        session = run_baseline(
+            baseline_ids, test_dir, known_user_modules, scope, isolated=isolated
+        )
         failures = session.failures()
         error = session.error()
         if not failures and error is None:

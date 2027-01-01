@@ -82,7 +82,9 @@ self-contained report in a browser to inspect survivors interactively.
 - [Execution and API](docs/execution.md): baselines, Django, reloads and legacy semantics.
 - [Documentation index](docs/README.md) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/markng/pytest-leela/issues)
 
-Leela runs mutants serially in-process via import hooks. `--max-cores` limits CPU
+Leela runs mutants serially via import hooks. Registered Django model and
+admin targets use fresh interpreters; other targets run in-process.
+`--max-cores` limits CPU
 affinity where supported; it is not a mutant worker count. Read the execution
 and CI guides before integrating framework-heavy or order-sensitive suites.
 
