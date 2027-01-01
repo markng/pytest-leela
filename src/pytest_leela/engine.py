@@ -247,7 +247,7 @@ class Engine:
                 measured_startup = self._check_baseline(
                     selected, test_dir, known_user_modules, scope, isolated
                 )
-                if isolated and measured_startup is not None:
+                if measured_startup is not None:
                     # Match the existing 2x timing headroom, but only for cold
                     # startup through first fixture setup, not suite runtime.
                     startup_allowance = 2 * measured_startup
