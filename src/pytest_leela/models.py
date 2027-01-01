@@ -83,6 +83,7 @@ class MutantTiming:
     error: str | None = None
     # Status remains the legacy scoring status for existing observers.
     timed_out: bool = False
+    assertion_backed: bool = False
 
 
 @dataclass
@@ -105,6 +106,7 @@ class MutantResult:
     wall_time_seconds: float | None = None
     # Fresh call-phase failure only; never a timeout or confirmed setup error.
     verified_killing_test: str | None = None
+    assertion_backed: bool = False
 
     def __post_init__(self) -> None:
         if self.killed and self.error is not None:

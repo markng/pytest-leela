@@ -48,6 +48,12 @@ still count timeouts as kills. Admission, merge/gating and exit decisions are un
 semantics is a separate decision. Shard receipt totals distinguish timeouts
 from kills, as described below. Timing
 observers retain the legacy `status` and receive a default-false `timed_out` flag.
+An optional additive `assertion_backed: true` field marks a directly observed
+call-phase AssertionError with no deadline or runner error. Absence is unknown,
+not evidence. Confirmed setup/import kills and synthetic failed reports do not
+get this marker. It changes neither verdicts nor scoring. The read-only
+[MCP projection](mcp.md) requires it for slow-kill feedback.
+
 ## Shard compatibility
 
 See [sharding](sharding.md) for the complete plan/worker/receipt workflow.

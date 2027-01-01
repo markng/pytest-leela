@@ -1,0 +1,123 @@
+Local receipts for ticket 7d89e4d6-669a-40c3-870a-e6d1d7ec49b0
+Python 3.13.18; uv 0.13.13; unchanged locked dev + django extras.
+Commands run from /work. Raw local logs: /work/.delivery-runtime/.
+
+focused:
+...........                                                              [100%]
+83 passed in 10.23s
+
+mypy:
+Success: no issues found in 25 source files
+
+mutant-473-collect:
+
+83 tests collected in 0.27s
+
+mutant-473-import:
+FAILED tests/leela/describe_mcp.py::describe_mcp_import::it_is_inert_when_imported_with_unrelated_cli_arguments
+1 failed in 0.40s
+
+mutant-473-focused:
+__main__.py: error: the following arguments are required: --checkout, --status, --events-dir
+=========================== short test summary info ============================
+FAILED tests/leela/describe_mcp.py::describe_production_stdio::it_reads_real_early_feedback_reconnects_and_never_executes_client_commands
+FAILED tests/leela/describe_mcp.py::describe_cli_fallback::it_reads_status_without_importing_the_optional_sdk
+FAILED tests/leela/describe_mcp.py::describe_mcp_import::it_is_inert_when_imported_with_unrelated_cli_arguments
+FAILED tests/leela/describe_mcp.py::describe_cli_private_errors::it_reports_safe_errors_only_on_stderr[OSError-status input unavailable or invalid]
+FAILED tests/leela/describe_mcp.py::describe_cli_private_errors::it_reports_safe_errors_only_on_stderr[ValueError-status input unavailable or invalid]
+FAILED tests/leela/describe_mcp.py::describe_cli_private_errors::it_reports_safe_errors_only_on_stderr[ImportError-install pytest-leela[mcp] for stdio MCP]
+6 failed, 77 passed in 8.26s
+
+Guard mutation receipt:
+{
+  "mutation": "src/pytest_leela/mcp.py module guard: Eq -> NotEq",
+  "line": 99,
+  "original_sha256": "fe35796c979f61e677754394024ec3b83ce489449d0601afc7a314faa7a4efdf",
+  "mutant-473-collect": {
+    "exit_code": 0,
+    "internal_error": false
+  },
+  "mutant-473-import": {
+    "exit_code": 1,
+    "internal_error": false
+  },
+  "restored": true
+}
+
+Full collection:
+1915 tests collected in 0.66s
+
+Group 0: python -m pytest -q $(cat test-group-0.txt)
+Manifest:
+tests/leela/describe_assignment_rhs.py
+tests/leela/describe_assignment_targets.py
+tests/leela/describe_ast_analysis.py
+tests/leela/describe_benchmark.py
+tests/leela/describe_celery_registry.py
+tests/leela/describe_concurrency_reporting.py
+tests/leela/describe_config.py
+tests/leela/describe_coverage_tracker.py
+tests/leela/describe_end_to_end.py
+tests/leela/describe_engine.py
+tests/leela/describe_engine_coverage_guard.py
+tests/leela/describe_git_diff.py
+tests/leela/describe_html_report.py
+tests/leela/describe_import_hook.py
+tests/leela/describe_inline_dict_values.py
+tests/leela/describe_mcp.py
+tests/leela/describe_mcp_watcher.py
+tests/leela/describe_models.py
+tests/leela/describe_mutant_events.py
+tests/leela/describe_operators.py
+Result:
+811 passed, 6 skipped in 83.60s (0:01:23)
+
+Group 1: python -m pytest -q $(cat test-group-1.txt)
+Manifest:
+tests/leela/describe_output.py
+tests/leela/describe_p8_release.py
+tests/leela/describe_plugin.py
+tests/leela/describe_resources.py
+tests/leela/describe_runner.py
+tests/leela/describe_skill.py
+tests/leela/describe_synthetic_mcp.py
+tests/leela/describe_type_extractor.py
+tests/leela/test_arithmetic_site_conformance.py
+tests/leela/test_cached_conformance.py
+tests/leela/test_cold_debugger.py
+tests/leela/test_django_registry_children.py
+tests/leela/test_execution_conformance.py
+tests/leela/test_import_hook_packages.py
+tests/leela/test_import_hook_top_level.py
+tests/leela/test_legacy_order_hint_compatibility.py
+tests/leela/test_optimize_order.py
+tests/leela/test_order_hints.py
+tests/leela/test_package_initializers.py
+tests/leela/test_plan_validation.py
+Result:
+701 passed, 2 skipped in 74.13s (0:01:14)
+
+Group 2: python -m pytest -q $(cat test-group-2.txt)
+Manifest:
+tests/leela/test_process_boundary_conformance.py
+tests/leela/test_reporting_outcomes.py
+tests/leela/test_runner_control_modules.py
+tests/leela/test_runner_deadline.py
+tests/leela/test_runner_package_references.py
+tests/leela/test_selection_trace.py
+tests/leela/test_shard_cli.py
+tests/leela/test_shard_guards.py
+tests/leela/test_shard_import.py
+tests/leela/test_shard_options.py
+tests/leela/test_shard_receipt_outcomes.py
+tests/leela/test_shard_session_receipts.py
+tests/leela/test_source_coordinates.py
+tests/leela/test_timeout_events.py
+tests/target/describe_assignment_targets.py
+tests/target/describe_calculator.py
+tests/target/describe_collections_utils.py
+tests/target/describe_strings.py
+tests/target/describe_validators.py
+tests/test_documentation.py
+Result:
+395 passed in 38.92s

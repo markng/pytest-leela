@@ -1,0 +1,93 @@
+Exact base: a4a96be5e318e7529278271295c6c500993432db
+
+Remote refs (before validation):
+bd50c589ee904124c699973019c6230c01cd6ff0	refs/heads/main
+a4a96be5e318e7529278271295c6c500993432db	refs/pull/114/head
+
+Runtime:
+Python 3.13.18
+uv 0.13.13 (x86_64-unknown-linux-musl)
+
+Focused execution:
+........................................................................ [ 87%]
+..........                                                               [100%]
+82 passed in 6.47s
+
+Full collection:
+1938 tests collected in 1.80s
+
+Group 0: python -m pytest -q $(cat group-0.txt)
+Manifest:
+tests/leela/describe_assertion_evidence.py
+tests/leela/describe_assignment_rhs.py
+tests/leela/describe_assignment_targets.py
+tests/leela/describe_ast_analysis.py
+tests/leela/describe_benchmark.py
+tests/leela/describe_celery_registry.py
+tests/leela/describe_concurrency_reporting.py
+tests/leela/describe_config.py
+tests/leela/describe_coverage_tracker.py
+tests/leela/describe_end_to_end.py
+tests/leela/describe_engine.py
+tests/leela/describe_engine_coverage_guard.py
+tests/leela/describe_git_diff.py
+tests/leela/describe_html_report.py
+tests/leela/describe_import_hook.py
+tests/leela/describe_inline_dict_values.py
+tests/leela/describe_mcp.py
+tests/leela/describe_mcp_watcher.py
+tests/leela/describe_models.py
+tests/leela/describe_mutant_events.py
+Result:
+734 passed, 6 skipped in 88.30s (0:01:28)
+
+Group 1: python -m pytest -q $(cat group-1.txt)
+Manifest:
+tests/leela/describe_operators.py
+tests/leela/describe_output.py
+tests/leela/describe_p8_release.py
+tests/leela/describe_plugin.py
+tests/leela/describe_resources.py
+tests/leela/describe_runner.py
+tests/leela/describe_skill.py
+tests/leela/describe_synthetic_mcp.py
+tests/leela/describe_type_extractor.py
+tests/leela/test_arithmetic_site_conformance.py
+tests/leela/test_cached_conformance.py
+tests/leela/test_cold_debugger.py
+tests/leela/test_django_registry_children.py
+tests/leela/test_execution_conformance.py
+tests/leela/test_import_hook_packages.py
+tests/leela/test_import_hook_top_level.py
+tests/leela/test_legacy_order_hint_compatibility.py
+tests/leela/test_optimize_order.py
+tests/leela/test_order_hints.py
+tests/leela/test_package_initializers.py
+Result:
+747 passed, 2 skipped in 72.21s (0:01:12)
+
+Group 2: python -m pytest -q $(cat group-2.txt)
+Manifest:
+tests/leela/test_plan_validation.py
+tests/leela/test_process_boundary_conformance.py
+tests/leela/test_reporting_outcomes.py
+tests/leela/test_runner_control_modules.py
+tests/leela/test_runner_deadline.py
+tests/leela/test_runner_package_references.py
+tests/leela/test_selection_trace.py
+tests/leela/test_shard_cli.py
+tests/leela/test_shard_guards.py
+tests/leela/test_shard_import.py
+tests/leela/test_shard_options.py
+tests/leela/test_shard_receipt_outcomes.py
+tests/leela/test_shard_session_receipts.py
+tests/leela/test_source_coordinates.py
+tests/leela/test_timeout_events.py
+tests/target/describe_assignment_targets.py
+tests/target/describe_calculator.py
+tests/target/describe_collections_utils.py
+tests/target/describe_strings.py
+tests/target/describe_validators.py
+tests/test_documentation.py
+Result:
+449 passed in 40.77s
