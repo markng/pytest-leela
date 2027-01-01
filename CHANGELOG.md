@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.27.0 — 2027-01-01
+
+### Added
+
+- Add an optional local watcher and an opt-in, read-only local stdio MCP
+  resource for mutation feedback. Neither starts by default.
+
+### Fixed
+
+- Skip proxy objects that mimic modules or cached functions during cache
+  discovery. This prevents startup failures with CFFI libraries. (#139)
+- Apply a measured Django startup allowance only to isolated mutant trials.
+  (#140)
+
 ## 0.26.6 — 2027-01-01
 
 ### Fixed
