@@ -1,0 +1,110 @@
+{
+  "strategy": "baseline",
+  "tests": 367,
+  "setup": 21.289326721998805,
+  "ranking": 0.0001135300008172635,
+  "total": 120.02919324999675,
+  "events": [
+    {
+      "index": 13,
+      "elapsed": 35.892726598998706,
+      "recorded": "killed",
+      "aid": "6ae0a1c0645fbb12a3d651e5",
+      "path": "src/cachetools/_descriptor.py",
+      "lines": [
+        119,
+        119
+      ],
+      "covering": 4,
+      "status": "killed",
+      "stage": "subset",
+      "killed_by": [
+        "tests/test_cachedmethod.py::UnboundMethodTest::test_base_class_call"
+      ],
+      "kill_kind": "failed:TypeError",
+      "seconds": 14.6
+    },
+    {
+      "index": 14,
+      "elapsed": 49.48634200599918,
+      "recorded": "killed",
+      "aid": "8ef74f793edfc2d13ec9d69e",
+      "path": "src/cachetools/_descriptor.py",
+      "lines": [
+        123,
+        123
+      ],
+      "covering": 3,
+      "status": "killed",
+      "stage": "killer",
+      "killed_by": [
+        "tests/test_cachedmethod.py::UnboundMethodTest::test_base_class_call"
+      ],
+      "kill_kind": "failed:AssertionError",
+      "seconds": 13.59
+    },
+    {
+      "index": 15,
+      "elapsed": 79.89753302600002,
+      "recorded": "survived",
+      "aid": "6dee3d14a6f8d99d64e3fba6",
+      "path": "src/cachetools/_descriptor.py",
+      "lines": [
+        127,
+        127
+      ],
+      "covering": 1,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_cachedmethod.py::UnboundMethodTest::test_class_call_keyword_receiver": [
+          "failed",
+          "TypeError"
+        ]
+      },
+      "fix_total": 1,
+      "seconds": 30.41
+    },
+    {
+      "index": 16,
+      "elapsed": 103.86101811199842,
+      "recorded": "survived",
+      "aid": "40dc54cb06d0289002061644",
+      "path": "src/cachetools/_descriptor.py",
+      "lines": [
+        136,
+        136
+      ],
+      "covering": 1,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_cachedmethod.py::UnboundMethodTest::test_class_call_keyword_receiver": [
+          "failed",
+          "TypeError"
+        ]
+      },
+      "fix_total": 1,
+      "seconds": 23.96
+    },
+    {
+      "index": 17,
+      "elapsed": 120.02918251499796,
+      "recorded": "killed",
+      "aid": "1284161dba8326a7b6fbd14b",
+      "path": "src/cachetools/_descriptor.py",
+      "lines": [
+        139,
+        139
+      ],
+      "covering": 1,
+      "status": "killed",
+      "stage": "subset",
+      "killed_by": [
+        "tests/test_cachedmethod.py::UnboundMethodTest::test_class_call_without_instance"
+      ],
+      "kill_kind": "failed:RecursionError",
+      "seconds": 16.17
+    }
+  ]
+}

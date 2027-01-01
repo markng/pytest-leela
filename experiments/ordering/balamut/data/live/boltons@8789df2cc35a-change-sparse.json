@@ -1,0 +1,236 @@
+{
+  "strategy": "change-sparse",
+  "tests": 484,
+  "setup": 46.59226307300196,
+  "ranking": 0.0003663539973786101,
+  "total": 615.602783999002,
+  "events": [
+    {
+      "index": 25,
+      "elapsed": 94.15927605899924,
+      "recorded": "survived",
+      "aid": "0e04f43ce7d5121852f5a7dd",
+      "path": "boltons/timeutils.py",
+      "lines": [
+        235,
+        235
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_timeutils.py::test_relative_time_defaults_to_matching_timezone": [
+          "failed",
+          "TypeError"
+        ]
+      },
+      "fix_total": 1,
+      "seconds": 47.57
+    },
+    {
+      "index": 24,
+      "elapsed": 155.4625001839995,
+      "recorded": "survived",
+      "aid": "00af8a9a4f89b9f981b4f445",
+      "path": "boltons/timeutils.py",
+      "lines": [
+        234,
+        234
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_timeutils.py::test_relative_time_defaults_to_matching_timezone": [
+          "failed",
+          "TypeError"
+        ]
+      },
+      "fix_total": 1,
+      "seconds": 61.3
+    },
+    {
+      "index": 26,
+      "elapsed": 214.92539606300124,
+      "recorded": "survived",
+      "aid": "d3d76b14c4a684a130fc403a",
+      "path": "boltons/timeutils.py",
+      "lines": [
+        239,
+        239
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_timeutils.py::test_relative_time_defaults_to_matching_timezone": [
+          "failed",
+          "TypeError"
+        ]
+      },
+      "fix_total": 1,
+      "seconds": 59.46
+    },
+    {
+      "index": 27,
+      "elapsed": 278.2598606060019,
+      "recorded": "survived",
+      "aid": "b1d06e70523835a953368c7a",
+      "path": "boltons/timeutils.py",
+      "lines": [
+        239,
+        239
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_timeutils.py::test_relative_time_defaults_to_matching_timezone": [
+          "failed",
+          "TypeError"
+        ]
+      },
+      "fix_total": 1,
+      "seconds": 63.33
+    },
+    {
+      "index": 28,
+      "elapsed": 327.28476102100103,
+      "recorded": "survived",
+      "aid": "7dbfef270c0b6af7809eb36f",
+      "path": "boltons/timeutils.py",
+      "lines": [
+        242,
+        242
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_timeutils.py::test_relative_time_defaults_to_matching_timezone": [
+          "failed",
+          "AssertionError"
+        ]
+      },
+      "fix_total": 1,
+      "seconds": 49.02
+    },
+    {
+      "index": 29,
+      "elapsed": 376.97066269300194,
+      "recorded": "survived",
+      "aid": "a1e8267130335ff0ed25d310",
+      "path": "boltons/timeutils.py",
+      "lines": [
+        242,
+        242
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_timeutils.py::test_relative_time_defaults_to_matching_timezone": [
+          "failed",
+          "AssertionError"
+        ]
+      },
+      "fix_total": 1,
+      "seconds": 49.69
+    },
+    {
+      "index": 30,
+      "elapsed": 435.90476840300107,
+      "recorded": "survived",
+      "aid": "5da85a68c7077fb1106cd164",
+      "path": "boltons/timeutils.py",
+      "lines": [
+        244,
+        244
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": false,
+      "fix_red": {},
+      "fix_total": 1,
+      "seconds": 58.93
+    },
+    {
+      "index": 31,
+      "elapsed": 485.1714703130019,
+      "recorded": "survived",
+      "aid": "59e60f9dea444a490b58f1c8",
+      "path": "boltons/timeutils.py",
+      "lines": [
+        244,
+        244
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": false,
+      "fix_red": {},
+      "fix_total": 1,
+      "seconds": 49.27
+    },
+    {
+      "index": 32,
+      "elapsed": 532.2707174339994,
+      "recorded": "survived",
+      "aid": "30c53416a8dd03f47c2829e3",
+      "path": "boltons/timeutils.py",
+      "lines": [
+        246,
+        246
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_timeutils.py::test_relative_time_defaults_to_matching_timezone": [
+          "failed",
+          "AssertionError"
+        ]
+      },
+      "fix_total": 1,
+      "seconds": 47.1
+    },
+    {
+      "index": 33,
+      "elapsed": 577.8597607250013,
+      "recorded": "survived",
+      "aid": "d7670ebb84233ad2bcca8e13",
+      "path": "boltons/timeutils.py",
+      "lines": [
+        247,
+        247
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_timeutils.py::test_relative_time_defaults_to_matching_timezone": [
+          "failed",
+          "AssertionError"
+        ]
+      },
+      "fix_total": 1,
+      "seconds": 45.59
+    },
+    {
+      "index": 34,
+      "elapsed": 615.5947216620007,
+      "recorded": "survived",
+      "aid": "983b918f6339f23dcfb5581b",
+      "path": "boltons/timeutils.py",
+      "lines": [
+        248,
+        248
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": false,
+      "fix_red": {},
+      "fix_total": 1,
+      "seconds": 37.73
+    }
+  ]
+}

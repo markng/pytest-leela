@@ -1,0 +1,69 @@
+{
+  "strategy": "change-sparse",
+  "tests": 328,
+  "setup": 21.92771858800188,
+  "ranking": 0.029811156000505434,
+  "total": 80.20829371900254,
+  "events": [
+    {
+      "index": 1,
+      "elapsed": 43.95721247700203,
+      "recorded": "survived",
+      "aid": "5303c69eace1aa311a884456",
+      "path": "src/semver/version.py",
+      "lines": [
+        51,
+        51
+      ],
+      "covering": 1,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_subclass.py::test_compare_with_subclass": [
+          "failed",
+          "TypeError"
+        ]
+      },
+      "fix_total": 1,
+      "seconds": 22.0
+    },
+    {
+      "index": 2,
+      "elapsed": 59.08561498800191,
+      "recorded": "killed",
+      "aid": "5d89c607775a4ea9b741c052",
+      "path": "src/semver/version.py",
+      "lines": [
+        52,
+        52
+      ],
+      "covering": 57,
+      "status": "killed",
+      "stage": "subset",
+      "killed_by": [
+        "tests/test_bump.py::test_should_versioninfo_bump_build_with_empty_str"
+      ],
+      "kill_kind": "failed:AssertionError",
+      "seconds": 15.13
+    },
+    {
+      "index": 0,
+      "elapsed": 80.20828214200083,
+      "recorded": "killed",
+      "aid": "cf8afa7c6091df036936b36e",
+      "path": "src/semver/version.py",
+      "lines": [
+        50,
+        50
+      ],
+      "covering": 58,
+      "status": "killed",
+      "stage": "killer",
+      "killed_by": [
+        "tests/test_bump.py::test_should_versioninfo_bump_build_with_empty_str"
+      ],
+      "kill_kind": "failed:AssertionError",
+      "seconds": 21.12
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "strategy": "change-sparse",
+  "tests": 187,
+  "setup": 23.710276571997383,
+  "ranking": 0.00022284200167632662,
+  "total": 56.84715416600011,
+  "events": [
+    {
+      "index": 70,
+      "elapsed": 44.45505706399854,
+      "recorded": "survived",
+      "aid": "ee4f2d5a2fb31be376e9c218",
+      "path": "toolz/itertoolz.py",
+      "lines": [
+        532,
+        532
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "toolz/tests/test_itertoolz.py::test_interpose_empty": [
+          "failed",
+          "TypeError"
+        ]
+      },
+      "fix_total": 1,
+      "seconds": 20.74
+    },
+    {
+      "index": 71,
+      "elapsed": 56.8471435729989,
+      "recorded": "killed",
+      "aid": "9ddc9acce3e58d2bf5066cce",
+      "path": "toolz/itertoolz.py",
+      "lines": [
+        533,
+        533
+      ],
+      "covering": 1,
+      "status": "killed",
+      "stage": "subset",
+      "killed_by": [
+        "toolz/tests/test_itertoolz.py::test_interpose"
+      ],
+      "kill_kind": "failed:TypeError",
+      "seconds": 12.39
+    }
+  ]
+}

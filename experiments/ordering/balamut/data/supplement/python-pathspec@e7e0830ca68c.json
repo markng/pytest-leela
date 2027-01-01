@@ -1,0 +1,45 @@
+{
+  "tests": 202,
+  "first": [
+    {
+      "aid": "4cfd678a33483d395b689c01",
+      "path": "pathspec/patterns/gitignore/base.py",
+      "lines": [
+        99,
+        99
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_02_gitignore_base.py::GitIgnoreBasePatternTest::test_01_escape_bytes": [
+          "failed",
+          "TypeError"
+        ]
+      },
+      "fix_total": 3,
+      "seconds": 6.15
+    }
+  ],
+  "second": [
+    {
+      "aid": "4cfd678a33483d395b689c01",
+      "path": "pathspec/patterns/gitignore/base.py",
+      "lines": [
+        99,
+        99
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_02_gitignore_base.py::GitIgnoreBasePatternTest::test_01_escape_bytes": [
+          "failed",
+          "TypeError"
+        ]
+      },
+      "fix_total": 3,
+      "seconds": 5.87
+    }
+  ]
+}

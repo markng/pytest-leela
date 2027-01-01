@@ -1,0 +1,137 @@
+{
+  "tests": 510,
+  "first": [
+    {
+      "aid": "bb541a5d9ada089d7ef0da10",
+      "path": "boltons/statsutils.py",
+      "lines": [
+        456,
+        456
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_statsutils.py::test_pearson_type_covers_kappa_ge_zero": [
+          "failed",
+          "AssertionError"
+        ],
+        "tests/test_statsutils.py::test_pearson_type_zero_denominator": [
+          "failed",
+          "AssertionError"
+        ]
+      },
+      "fix_total": 2,
+      "seconds": 37.74
+    },
+    {
+      "aid": "d33ee2909ac6985275a271d6",
+      "path": "boltons/statsutils.py",
+      "lines": [
+        456,
+        456
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_statsutils.py::test_pearson_type_covers_kappa_ge_zero": [
+          "failed",
+          "AssertionError"
+        ],
+        "tests/test_statsutils.py::test_pearson_type_zero_denominator": [
+          "failed",
+          "AssertionError"
+        ]
+      },
+      "fix_total": 2,
+      "seconds": 35.62
+    },
+    {
+      "aid": "6a0b108609de1f10dd36ba57",
+      "path": "boltons/statsutils.py",
+      "lines": [
+        472,
+        472
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_statsutils.py::test_pearson_type_covers_kappa_ge_zero": [
+          "failed",
+          "AssertionError"
+        ]
+      },
+      "fix_total": 2,
+      "seconds": 65.25
+    }
+  ],
+  "second": [
+    {
+      "aid": "bb541a5d9ada089d7ef0da10",
+      "path": "boltons/statsutils.py",
+      "lines": [
+        456,
+        456
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_statsutils.py::test_pearson_type_covers_kappa_ge_zero": [
+          "failed",
+          "AssertionError"
+        ],
+        "tests/test_statsutils.py::test_pearson_type_zero_denominator": [
+          "failed",
+          "AssertionError"
+        ]
+      },
+      "fix_total": 2,
+      "seconds": 49.05
+    },
+    {
+      "aid": "d33ee2909ac6985275a271d6",
+      "path": "boltons/statsutils.py",
+      "lines": [
+        456,
+        456
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_statsutils.py::test_pearson_type_covers_kappa_ge_zero": [
+          "failed",
+          "AssertionError"
+        ],
+        "tests/test_statsutils.py::test_pearson_type_zero_denominator": [
+          "failed",
+          "AssertionError"
+        ]
+      },
+      "fix_total": 2,
+      "seconds": 53.05
+    },
+    {
+      "aid": "6a0b108609de1f10dd36ba57",
+      "path": "boltons/statsutils.py",
+      "lines": [
+        472,
+        472
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_statsutils.py::test_pearson_type_covers_kappa_ge_zero": [
+          "failed",
+          "AssertionError"
+        ]
+      },
+      "fix_total": 2,
+      "seconds": 51.66
+    }
+  ]
+}

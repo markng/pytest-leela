@@ -1,5 +1,7 @@
 # Predictive mutant ordering experiment
 
+[Balamut suite and reproduction instructions](balamut/README.md)
+
 [Findings](findings.md) · [Curves](curves.svg) · [Tables](tables.md) · [Per-run metrics](data/metrics.csv) · [Traces](data)
 
 The public pytest command line is unchanged. The disposable benchmark process in `capture.py` temporarily wraps Engine.run to supply two optional callbacks. The scheduler sees a frozen inventory, selectors and a private coverage snapshot after the ordinary clean baseline and partition. The engine checks the proposed index permutation, owns the original selectors and executes the original runner. The adaptive callback can permute only the remaining suffix after an observed survival. No changes to generation, test-order optimization, scoring, timeout handling, or ratchet inputs. The normal resource limit still applies. Incomplete inventories fail capture. Scores have no route into verdicts.

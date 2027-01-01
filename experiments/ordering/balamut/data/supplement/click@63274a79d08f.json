@@ -1,0 +1,53 @@
+{
+  "tests": 1532,
+  "first": [
+    {
+      "aid": "f37e8b465f271aefa5896463",
+      "path": "src/click/_termui_impl.py",
+      "lines": [
+        445,
+        445
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_termui.py::test_get_pager_file_flushes_stream_on_exception": [
+          "failed",
+          "AssertionError"
+        ],
+        "tests/test_termui.py::test_get_pager_file_nullpager_keeps_stringio_stream": [
+          "failed",
+          "AssertionError"
+        ]
+      },
+      "fix_total": 2,
+      "seconds": 74.89
+    }
+  ],
+  "second": [
+    {
+      "aid": "f37e8b465f271aefa5896463",
+      "path": "src/click/_termui_impl.py",
+      "lines": [
+        445,
+        445
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_termui.py::test_get_pager_file_flushes_stream_on_exception": [
+          "failed",
+          "AssertionError"
+        ],
+        "tests/test_termui.py::test_get_pager_file_nullpager_keeps_stringio_stream": [
+          "failed",
+          "AssertionError"
+        ]
+      },
+      "fix_total": 2,
+      "seconds": 70.94
+    }
+  ]
+}

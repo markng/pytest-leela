@@ -1,0 +1,45 @@
+{
+  "tests": 938,
+  "first": [
+    {
+      "aid": "c1b5dee2c896e9fd09cb0f83",
+      "path": "src/cattrs/gen/__init__.py",
+      "lines": [
+        200,
+        200
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_converter.py::test_omit_default_with_attrs_converter_roundtrip": [
+          "failed",
+          "TypeError"
+        ]
+      },
+      "fix_total": 1,
+      "seconds": 344.81
+    }
+  ],
+  "second": [
+    {
+      "aid": "c1b5dee2c896e9fd09cb0f83",
+      "path": "src/cattrs/gen/__init__.py",
+      "lines": [
+        200,
+        200
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": true,
+      "fix_red": {
+        "tests/test_converter.py::test_omit_default_with_attrs_converter_roundtrip": [
+          "failed",
+          "TypeError"
+        ]
+      },
+      "fix_total": 1,
+      "seconds": 255.8
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # Which mutants should run first?
 
+[Balamut real-fault follow-up](balamut/findings.md) · [Balamut protocol](balamut/README.md)
+
 **Keep the existing default.** The most promising follow-up is an opt-in stable sort by verified prior survivor, then historical substitution survival rate, with lower coverage breaking ties. It requires very little work once the inventory exists. Track discovery of *new* survivors separately. Returning familiar findings early can hide regressions in the metric that matters to someone reviewing a change.
 
 [Reproduction and definitions](README.md) · [Full comparisons](tables.md) · [Paired differences](data/paired.csv) · [Raw data](data)

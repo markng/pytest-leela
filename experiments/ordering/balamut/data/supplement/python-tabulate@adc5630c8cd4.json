@@ -1,0 +1,20 @@
+{
+  "tests": 236,
+  "first": [
+    {
+      "aid": "a5399e2c5a84fbc4aa8a1bf0",
+      "path": "tabulate.py",
+      "lines": [
+        1158,
+        1158
+      ],
+      "covering": 0,
+      "status": "survived",
+      "witness": false,
+      "fix_red": {},
+      "fix_total": 1,
+      "seconds": 35.47
+    }
+  ],
+  "second": []
+}
