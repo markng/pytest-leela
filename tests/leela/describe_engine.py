@@ -1293,7 +1293,7 @@ def describe_Engine_check_baseline():
             )
 
         mock_run.assert_called_once_with(
-            ["t::a", "t::b", "t::c"], "tests", frozenset({"m"}), scope
+            ["t::a", "t::b", "t::c"], "tests", frozenset({"m"}), scope, isolated=False
         )
 
     def it_runs_the_whole_test_dir_when_any_mutant_has_no_test_ids():
