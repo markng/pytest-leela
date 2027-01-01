@@ -1,0 +1,116 @@
+# Additional experiment ONLY. Required checks and publishing are unchanged.
+name: Hosted shard proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [work/cd06f3be-hosted-shards]
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install locked external environment
+        run: |
+          python -m pip install uv==0.11.19
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/leela-env" uv sync --locked --extra dev --extra django
+          echo "$RUNNER_TEMP/leela-env/bin" >> "$GITHUB_PATH"
+      - name: Seal complete self-check plan once
+        run: python scripts/hosted_shard_proof.py plan --plan "$RUNNER_TEMP/proof/plan.json" --evidence "$RUNNER_TEMP/proof"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-plan
+          path: ${{ runner.temp }}/proof/plan.json
+          if-no-files-found: error
+  reference:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install locked external environment
+        run: |
+          python -m pip install uv==0.11.19
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/leela-env" uv sync --locked --extra dev --extra django
+          echo "$RUNNER_TEMP/leela-env/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@v4
+        with:
+          name: sealed-plan
+          path: ${{ runner.temp }}/proof
+      - name: Ordinary serial and sequential planned references
+        run: |
+          for lane in serial sequential-0 sequential-1; do
+            python scripts/hosted_shard_proof.py run --plan "$RUNNER_TEMP/proof/plan.json" --evidence "$RUNNER_TEMP/proof" --lane "$lane"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reference-evidence
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: error
+  worker:
+    needs: plan
+    # Each child gets its own independently scheduled hosted Linux VM.
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        index: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install locked external environment
+        run: |
+          python -m pip install uv==0.11.19
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/leela-env" uv sync --locked --extra dev --extra django
+          echo "$RUNNER_TEMP/leela-env/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@v4
+        with:
+          name: sealed-plan
+          path: ${{ runner.temp }}/proof
+      - name: Execute one shard serially
+        run: python scripts/hosted_shard_proof.py run --plan "$RUNNER_TEMP/proof/plan.json" --evidence "$RUNNER_TEMP/proof" --lane hosted-${{ matrix.index }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hosted-evidence-${{ matrix.index }}
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: error
+  verify:
+    needs: [plan, reference, worker]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -e .
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*evidence*'
+          merge-multiple: true
+          path: ${{ runner.temp }}/proof
+      - uses: actions/download-artifact@v4
+        with:
+          name: sealed-plan
+          path: ${{ runner.temp }}/proof
+      - name: Verify completeness, topology, overlap and exact per-ID verdicts
+        run: python scripts/hosted_shard_proof.py compare --plan "$RUNNER_TEMP/proof/plan.json" --evidence "$RUNNER_TEMP/proof" --require-hosted
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: proof-comparison
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: error
