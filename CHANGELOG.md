@@ -1,8 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.26.6 — 2027-01-01
 
 ### Fixed
+
+- Include tests that hit warm LRU caches when selecting tests for mutations
+  in the cached function. (#110)
+- Run the selected suite for import-time mutations so later consumers of
+  module state can detect changes. (#130)
 
 - Refresh Django model-signal registrations owned by reloaded project modules
   during in-process runs, preventing duplicate baseline deliveries and stale
