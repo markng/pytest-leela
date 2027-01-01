@@ -1,14 +1,12 @@
 # Local mutation feedback
 
 
-## Opt-in local read-only MCP (experimental; not a released package contract)
+## Opt-in local read-only MCP (experimental)
 
-Nothing starts by default. From the reviewed feature checkout, install into
-your trusted project environment: `python -m pip install '.[mcp]'`. For a built
-wheel use `python -m pip install '/absolute/path/pytest_leela-VERSION-py3-none-any.whl[mcp]'`
-(substitute the actual wheel path). Public release wheels may not yet include
-this experimental feature; installing a release does not opt you into it.
-The watcher ships with this checkout. Check `pytest --help` for
+Install the optional dependencies with
+`python -m pip install 'pytest-leela[mcp]==0.27.0'` or, from a source checkout,
+`python -m pip install '.[mcp]'`. Installation starts no services.
+The watcher also ships with 0.27.0. Check `pytest --help` for
 `--leela-watch` if you use an older installation.
 
 From your trusted checkout on Linux or macOS, first

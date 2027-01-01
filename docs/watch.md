@@ -52,5 +52,5 @@ changes and descendants detaching from the process group are not contained.
 Polling covers non-ignored Python/config files (`.py`, `.toml`, `.ini`, `.cfg`)
 and tracked files with those suffixes. Other inputs and changes made and undone
 between polls are not detected. No automatic pruning or correctness/performance
-claim beyond this scope. This review-only feature is **excluded from 0.26.1**:
-no version, release workflow, default activation or architectural PR #57 merge.
+claim beyond this scope. The experimental watcher ships in 0.27.0.
+It runs only when explicitly requested.
