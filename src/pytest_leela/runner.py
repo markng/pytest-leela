@@ -454,6 +454,7 @@ class _ResultCollector:
         self.phase = "initialization"
         self.last_nodeid: str | None = None
         self.collected_ids: list[str] = []
+        self.assertion_failures: set[str] = set()
         self.passed: list[str] = []
         self.failed: list[str] = []
         self.errors: list[str] = []
@@ -534,6 +535,8 @@ class _ResultCollector:
         nodeid = report.nodeid or self._session_conftest_failure or node.nodeid
         if isinstance(exc, ConftestImportFailure) and exc.__cause__ is not None:
             exc = exc.__cause__
+        if phase == "call" and isinstance(exc, AssertionError):
+            self.assertion_failures.add(nodeid)
         self.failure_evidence[(phase, nodeid)] = _failure_evidence(phase, nodeid, exc)
 
     def pytest_runtest_logreport(self, report: Any) -> None:
@@ -1086,6 +1089,8 @@ class InnerSession:
                 killed=True,
                 tests_run=collector.total,
                 killing_test=collector.failed[0],
+                assertion_backed=bool(collector.assertion_failures)
+                and not self.timed_out.is_set() and self.error() is None,
                 verified_killing_test=(
                     collector.failed[0]
                     if not self.timed_out.is_set() and self.error() is None else None
