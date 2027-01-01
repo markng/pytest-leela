@@ -10,6 +10,50 @@ from pytest_leela.coverage_tracker import CoveragePlugin
 
 
 def describe_target_cache_boundaries():
+    def it_ignores_spoofed_types_without_calling_attribute_hooks(tmp_path, monkeypatch):
+        target = str(tmp_path / "subject.py")
+        lookups = []
+
+        class Pretender:
+            def __init__(self, advertised_type):
+                self.advertised_type = advertised_type
+
+            @property
+            def __class__(self):
+                lookups.append(self.advertised_type)
+                return self.advertised_type
+
+        module = types.ModuleType("synthetic_cache_subject")
+        module.__file__ = target
+        exec(compile("def body():\n    return 10\n", target, "exec"), module.__dict__)
+        body = module.body
+        module.cached = functools.lru_cache(None)(body)
+        module.pretender = Pretender(type(module.cached))
+        module.other = functools.lru_cache(None)(body)
+        module.other.__wrapped__ = Pretender(types.FunctionType)
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+        monkeypatch.setitem(sys.modules, "synthetic_module_proxy", Pretender(types.ModuleType))
+
+        assert CoveragePlugin({target})._target_caches() == {module.cached: body}
+        assert lookups == []
+
+    def it_scans_genuine_module_subclasses_without_dictionary_hooks(tmp_path, monkeypatch):
+        class ModuleSubclass(types.ModuleType):
+            @property
+            def __dict__(self):
+                raise AssertionError("module dictionary hook must not run")
+
+        target = str(tmp_path / "subject.py")
+        module = ModuleSubclass("synthetic_module_subclass")
+        module.__file__ = target
+        namespace = vars(types.ModuleType)["__dict__"].__get__(module)
+        exec(compile("def body():\n    return 10\n", target, "exec"), namespace)
+        body = module.body
+        module.cached = functools.lru_cache(None)(body)
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+
+        assert CoveragePlugin({target})._target_caches() == {module.cached: body}
+
     @pytest.mark.parametrize("kind", ["foreign-function", "callable-object"])
     def it_excludes_reexported_or_nonfunction_bodies_without_clearing_them(
         tmp_path, monkeypatch, kind
