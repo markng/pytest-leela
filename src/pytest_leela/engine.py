@@ -235,6 +235,7 @@ class Engine:
         # 9. Check the unmutated baseline in each execution mode in use.
         # A test failing only in a spawned interpreter is not a kill.
         runnable = len(all_mutants)
+        startup_allowance = 0.0
         if all_mutants:
             if on_progress is not None:
                 on_progress(MutationProgress("baseline", 0, runnable, total_pruned))
@@ -243,7 +244,13 @@ class Engine:
             for mutant, ids in zip(all_mutants, mutant_test_ids):
                 selections.setdefault(mutant.point.module_name in registry, []).append(ids)
             for isolated, selected in selections.items():
-                self._check_baseline(selected, test_dir, known_user_modules, scope, isolated)
+                measured_startup = self._check_baseline(
+                    selected, test_dir, known_user_modules, scope, isolated
+                )
+                if measured_startup is not None:
+                    # Match the existing 2x timing headroom, but only for cold
+                    # startup through first fixture setup, not suite runtime.
+                    startup_allowance = 2 * measured_startup
 
         # Partition only after the complete selector baseline has passed.
         if shard is not None:
@@ -296,6 +303,7 @@ class Engine:
                 scope=scope,
                 optimize_order=ordering_enabled,
                 preferred_test=preferred_test,
+                startup_allowance=startup_allowance,
             )
             if on_mutant_timing is not None:
                 elapsed = time.monotonic() - mutant_start
@@ -371,12 +379,13 @@ class Engine:
         known_user_modules: frozenset[str],
         scope: ProjectModuleScope,
         isolated: bool = False,
-    ) -> None:
+    ) -> float | None:
         """Raise BaselineFailure unless every selected test passes unmutated.
 
         Runs the union of all mutants' tests once, with no import hook
         installed, so nothing can be mutated, and without ``-x``, so the
-        failure names every failing test.
+        failure names every failing test. For isolated runs, return the
+        measured cold startup through the first test's fixture setup.
         """
         baseline_ids: list[str] | None = None
         if all(ids is not None for ids in mutant_test_ids):
@@ -387,7 +396,7 @@ class Engine:
         failures = session.failures()
         error = session.error()
         if not failures and error is None:
-            return
+            return session.collector.startup_seconds if isolated else None
         reason = f"failed: {', '.join(failures)}" if failures else error
         raise BaselineFailure(
             f"tests do not pass with no mutation applied ({reason}); "
