@@ -14,7 +14,7 @@ import tempfile
 import time
 from collections.abc import Callable
 
-from pytest_leela.ast_analysis import find_mutation_points
+from pytest_leela.ast_analysis import find_mutation_points, import_time_positions
 from pytest_leela.coverage_tracker import collect_coverage
 from pytest_leela.git_diff import changed_lines
 from pytest_leela.models import (
@@ -31,6 +31,7 @@ from pytest_leela.operators import build_allowed_keys, count_pruned, mutations_f
 from pytest_leela.resources import ResourceLimits, apply_limits, is_memory_ok
 from pytest_leela.runner import (
     ProjectModuleScope,
+    _django_registry_module_names,
     _prepare_source_bytecode,
     precompute_user_modules,
     run_baseline,
@@ -148,6 +149,7 @@ class Engine:
 
         # 1-4. For each target file: read source, find mutation points, enrich types
         all_mutants: list[Mutant] = []
+        import_time_mutants: set[int] = set()
         target_sources: dict[str, str] = {}
         module_to_file: dict[str, str] = {}
         total_pruned = 0
@@ -169,6 +171,7 @@ class Engine:
 
             # AST analysis
             points = find_mutation_points(source, abs_path, module_name)
+            eager_positions = import_time_positions(source)
 
             if diff_lines is not None:
                 file_lines = diff_lines.get(abs_path, set())
@@ -195,6 +198,8 @@ class Engine:
                             mutant_id=mutant_id,
                         )
                     )
+                    if (point.lineno, point.col_offset) in eager_positions:
+                        import_time_mutants.add(mutant_id)
                     mutant_id += 1
 
         total_mutants = len(all_mutants) + total_pruned
@@ -216,19 +221,29 @@ class Engine:
         known_user_modules = precompute_user_modules(scope)
         test_times = coverage_map.test_times if coverage_map is not None else None
 
+        # Import-time hits identify the first importer, not every consumer.
+        # Use the existing full-selection fallback for those mutants.
         mutant_test_ids = [
-            self._tests_for(mutant, coverage_map, test_node_ids)
+            self._tests_for(
+                mutant,
+                None if mutant.mutant_id in import_time_mutants else coverage_map,
+                test_node_ids,
+            )
             for mutant in all_mutants
         ]
 
-        # 9. Prove the tests pass with no mutation applied, through the same
-        # in-process path every mutant uses.  Otherwise a test that fails
-        # for an unrelated reason would score every mutant as killed.
+        # 9. Check the unmutated baseline in each execution mode in use.
+        # A test failing only in a spawned interpreter is not a kill.
         runnable = len(all_mutants)
         if all_mutants:
             if on_progress is not None:
                 on_progress(MutationProgress("baseline", 0, runnable, total_pruned))
-            self._check_baseline(mutant_test_ids, test_dir, known_user_modules, scope)
+            registry = _django_registry_module_names()
+            selections: dict[bool, list[list[str] | None]] = {}
+            for mutant, ids in zip(all_mutants, mutant_test_ids):
+                selections.setdefault(mutant.point.module_name in registry, []).append(ids)
+            for isolated, selected in selections.items():
+                self._check_baseline(selected, test_dir, known_user_modules, scope, isolated)
 
         # Partition only after the complete selector baseline has passed.
         if shard is not None:
@@ -261,7 +276,7 @@ class Engine:
             ordering_enabled = (
                 optimize_order
                 and coverage_map is not None
-                and bool(coverage_map.tests_for(mutant.point.file_path, mutant.point.lineno))
+                and bool(self._covering_tests(mutant, coverage_map))
             )
             hints = order_hints if ordering_enabled else None
             key = (
@@ -324,6 +339,21 @@ class Engine:
         )
 
     @staticmethod
+    def _covering_tests(mutant: Mutant, coverage_map: CoverageMap) -> set[str]:
+        """Include later executed lines of a conditional expression.
+
+        An IfExp starts at its true branch, which need not execute when its
+        guard does. Other mutation kinds retain their existing attribution.
+        Old/manual points without end coordinates retain single-line lookup.
+        """
+        point = mutant.point
+        end = (point.end_lineno or point.lineno) if point.node_type == "IfExp" else point.lineno
+        return set().union(*(
+            coverage_map.tests_for(point.file_path, line)
+            for line in range(point.lineno, end + 1)
+        ))
+
+    @staticmethod
     def _tests_for(
         mutant: Mutant,
         coverage_map: CoverageMap | None,
@@ -331,9 +361,7 @@ class Engine:
     ) -> list[str] | None:
         """Tests to run against *mutant*; None means the whole ``test_dir``."""
         if coverage_map is not None:
-            covered = coverage_map.tests_for(
-                mutant.point.file_path, mutant.point.lineno
-            )
+            covered = Engine._covering_tests(mutant, coverage_map)
             if covered:
                 return sorted(covered)
         # Fallback: use all session tests when no coverage info available
@@ -345,6 +373,7 @@ class Engine:
         test_dir: str | None,
         known_user_modules: frozenset[str],
         scope: ProjectModuleScope,
+        isolated: bool = False,
     ) -> None:
         """Raise BaselineFailure unless every selected test passes unmutated.
 
@@ -355,7 +384,9 @@ class Engine:
         baseline_ids: list[str] | None = None
         if all(ids is not None for ids in mutant_test_ids):
             baseline_ids = sorted({t for ids in mutant_test_ids for t in ids or ()})
-        session = run_baseline(baseline_ids, test_dir, known_user_modules, scope)
+        session = run_baseline(
+            baseline_ids, test_dir, known_user_modules, scope, isolated=isolated
+        )
         failures = session.failures()
         error = session.error()
         if not failures and error is None:

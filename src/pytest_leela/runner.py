@@ -1,11 +1,13 @@
-"""Execute tests against a single mutant in-process."""
+"""Run mutation trials, isolating Django registry targets at startup."""
 
 from __future__ import annotations
 
 import contextlib
 import io
+from importlib.machinery import PathFinder
 import importlib.util
 import math
+import multiprocessing
 import ntpath  # noqa: F401 — keep in sys.modules (see engine.py comment)
 import os
 import posixpath  # noqa: F401 — same as ntpath
@@ -17,6 +19,8 @@ import time
 import types
 from collections import Counter
 from collections.abc import Callable, Generator
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from itertools import groupby
 from pathlib import Path
@@ -41,6 +45,7 @@ _STDLIB_PATH_MODULES = {
 
 import pytest
 
+from pytest_leela.concurrency import observe_inner_pytest, record_isolation
 from pytest_leela.import_hook import (
     _exception_evidence,
     _evict_module,
@@ -50,6 +55,9 @@ from pytest_leela.import_hook import (
     remove_hook,
 )
 from pytest_leela.models import Mutant, MutantResult
+from pytest_leela.process_observation import ProcessObservation, observe_processes
+from pytest_leela.celery_state import refresh_celery_tasks
+from pytest_leela.django_state import refresh_django_signals
 
 # Pre-cache Django's clear_url_caches at import time.  Doing the import
 # inside _clear_framework_caches() is fragile: during self-mutation the
@@ -153,13 +161,6 @@ class ProjectModuleScope:
             and not name.startswith(_KEEP_PREFIXES)
         }
         pinned = _referenced_closure(_django_registry_module_names(), project)
-        # A cached child is not reattached when its evicted parent is imported
-        # again. Keep ancestors of the entire closure, but do not traverse their
-        # namespaces: package attributes also reference ordinary mutable siblings.
-        for name in tuple(pinned):
-            components = name.split(".")
-            for length in range(1, len(components)):
-                pinned.add(".".join(components[:length]))
         return frozenset(project - pinned)
 
 
@@ -198,7 +199,7 @@ def _package_reference_names(module: types.ModuleType) -> set[str] | None:
 
 
 def _referenced_closure(roots: frozenset[str], candidates: set[str]) -> set[str]:
-    """*roots* plus every candidate module they reference, transitively.
+    """*roots* plus candidate references and package ancestors, transitively.
 
     A module references another when its namespace holds that module or an
     object (class, function) whose ``__module__`` names it. Automatically
@@ -213,6 +214,15 @@ def _referenced_closure(roots: frozenset[str], candidates: set[str]) -> set[str]
         if module_name in expanded:
             continue
         expanded.add(module_name)
+        # Cached children are not reattached after a parent is re-imported.
+        # Ancestors also retain intentional imports, so expand them in this
+        # same closure, applying the package cache-link filter below.
+        components = module_name.split(".")
+        for length in range(1, len(components)):
+            ancestor = ".".join(components[:length])
+            if ancestor in candidates:
+                pinned.add(ancestor)
+                frontier.append(ancestor)
         module = sys.modules[module_name]
         reference_names = _package_reference_names(module)
         for binding, value in list(vars(module).items()):
@@ -503,6 +513,14 @@ class _ResultCollector:
             if isinstance(exc.__cause__, pytest.exit.Exception):
                 self.exit_ids.add(nodeid)
                 self.deliberate_exit = _conftest_exit_label(exc.__cause__)
+        elif isinstance(exc, SystemExit) and getattr(report, "when", None) not in (
+            "call", "setup", "teardown"
+        ):
+            # pytest 7 turns collection-time SystemExit into a collect report;
+            # newer pytest aborts with INTERNAL_ERROR. Neither is evidence of
+            # a test exercising the mutant, even if a clean control passes.
+            self.exit_ids.add(report.nodeid)
+            self.deliberate_exit = f"SystemExit during collection ({exc})"
         elif isinstance(exc, pytest.exit.Exception):
             # A test module that exits at import, as one that skips, or a
             # conftest collection hook that exits: no kill.
@@ -608,8 +626,8 @@ def _exit_code_label(exit_code: int) -> str:
 def _inner_run_error(exit_code: int, collector: _ResultCollector) -> str | None:
     """Explain why an inner run that no test failed did not test the mutant.
 
-    Returns None when the run completed and executed at least one test, i.e.
-    the mutant genuinely survived.
+    Returns None when pytest completed and executed at least one test. A
+    survivor still requires the separate child-visibility check in result_for.
     """
     if exit_code not in _COMPLETED_EXIT_CODES:
         reason = f"pytest exited with {_exit_code_label(exit_code)}"
@@ -710,7 +728,7 @@ def _fastest_file_blocks(
 
 
 class InnerSession:
-    """One in-process pytest run against the current import state.
+    """One pytest run against the selected import state.
 
     ``finder`` is the mutating import hook, or None for a run that must not
     mutate anything (the baseline).  ``exitfirst`` stops at the first
@@ -745,6 +763,8 @@ class InnerSession:
         self.exit_code: int = pytest.ExitCode.OK
         self.crash: str | None = None
         self.elapsed = 0.0
+        self._signal_reloader: Any = None
+        self.process_observation: ProcessObservation | None = None
         from pytest_leela.runner_evidence import enabled
 
         self.capture_evidence = enabled()
@@ -798,6 +818,55 @@ class InnerSession:
     def run(self) -> InnerSession:
         """Evict, run pytest in-process, restore interpreter state."""
         start = time.monotonic()
+        modules = self.known_user_modules
+        if modules is None:
+            modules = self.scope.module_names()
+        modules = modules | frozenset(self._target_module_names())
+        with (
+            refresh_celery_tasks(modules, self.scope.contains),
+            refresh_django_signals(modules, self.scope.contains) as signal_reloader,
+        ):
+            self._signal_reloader = signal_reloader
+            self._run_evicted()
+        self.elapsed = time.monotonic() - start
+        from pytest_leela.runner_evidence import write_attempt
+
+        try:
+            write_attempt(self)
+        except BaseException:
+            # This private sidecar is observational, never a runner verdict.
+            pass
+        return self
+
+    def run_isolated(self) -> InnerSession:
+        """Load a model mutation before Django builds its registries.
+
+        A failed app import can leave pytest-django's DB blocker installed.
+        Neither that interpreter nor a registry with replaced classes is safe
+        for a control, a confirmation, or even the next unrelated trial.
+        """
+        if self.finder is not None:
+            remove_hook(self.finder)
+        record_isolation()
+        start = time.monotonic()
+        context = multiprocessing.get_context("spawn")
+        try:
+            with ProcessPoolExecutor(max_workers=1, mp_context=context) as worker:
+                outcome = worker.submit(
+                    _django_trial, self.finder, self.test_ids, self.test_dir, self.scope,
+                    self.test_times, self.ordering_times, self.optimize_order, self.preferred_test,
+                ).result()
+        except BrokenProcessPool as exc:
+            self.crash = f"Django trial exited without a result: {exc}"
+        else:
+            (self.collector, self.finder, self.exit_code, self.crash,
+             self.process_observation, expired) = outcome
+            if expired:
+                self.timed_out.set()
+        self.elapsed = time.monotonic() - start
+        return self
+
+    def _run_evicted(self) -> None:
         self._evict()
         try:
             self._run_pytest()
@@ -818,15 +887,6 @@ class InnerSession:
             # assertion rewriter → PurePath → import ntpath → recursion.
             for mod_name, mod_obj in _STDLIB_PATH_MODULES.items():
                 sys.modules.setdefault(mod_name, mod_obj)
-        self.elapsed = time.monotonic() - start
-        from pytest_leela.runner_evidence import write_attempt
-
-        try:
-            write_attempt(self)
-        except BaseException:
-            # This private sidecar is observational, never a runner verdict.
-            pass
-        return self
 
     def _observe_watchdog(self, path: str) -> None:
         if not self.capture_evidence:
@@ -868,6 +928,12 @@ class InnerSession:
         # with ``and`` → ``or``) can mass-evict stdlib modules.  We must
         # restore them after each inner run.
         saved_meta_path = sys.meta_path[:]
+        # importlib_metadata's first import deletes this classmethod while
+        # installing its own distribution finder. Restoring only meta_path
+        # removes that finder but otherwise leaves plugin discovery disabled.
+        # Preserve the raw descriptor (not a newly bound method), including
+        # its absence when the backport was already imported by the caller.
+        saved_distribution_finder = vars(PathFinder).get("find_distributions")
         saved_modules = dict(sys.modules)
 
         # Set up per-mutant timeout to prevent infinite loops from
@@ -886,6 +952,8 @@ class InnerSession:
         plugins: list[Any] = [self.collector]
         if self.capture_evidence:
             plugins.append(_RunnerPhasePlugin(self.collector))
+        if self._signal_reloader is not None:
+            plugins.append(self._signal_reloader)
         if timer is not None:
             plugins.append(_TimeoutPlugin(self.timed_out, self._observe_watchdog))
         if self.finder is not None:
@@ -899,7 +967,10 @@ class InnerSession:
                 contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(io.StringIO()),
                 _interrupt_blocked_run(timeout_seconds, self.timed_out, self._observe_watchdog),
+                observe_inner_pytest(self.finder is not None, plugins),
+                observe_processes() as process_observation,
             ):
+                self.process_observation = process_observation
                 self.exit_code = pytest.main(self._args(), plugins=plugins)
         except KeyboardInterrupt:
             raise
@@ -908,7 +979,14 @@ class InnerSession:
             # (see result_for), and the outer session must keep running.
             # BaseException adds pytest's Skipped, which a conftest can
             # raise at import and pytest.main does not catch.
-            self.crash = f"pytest crashed: {type(exc).__name__}: {exc}"
+            # pytest-django imports models before collection. A target
+            # exception escaping setup needs the same clean control and
+            # recurrence proof as an import failure during collection.
+            if (self.finder and self.finder._import_failures
+                    and self.finder._import_failures[-1][1] == _exception_evidence(exc)[0]):
+                self.exit_code = pytest.ExitCode.USAGE_ERROR
+            else:
+                self.crash = f"pytest crashed: {type(exc).__name__}: {exc}"
         finally:
             if timer is not None:
                 timer.cancel()
@@ -919,6 +997,8 @@ class InnerSession:
             # includes our MutatingFinder + the outer session's hooks,
             # so outer state is preserved.
             sys.meta_path[:] = saved_meta_path
+            if saved_distribution_finder is not None:
+                setattr(PathFinder, "find_distributions", saved_distribution_finder)
 
             # Restore any modules evicted during the inner run (e.g. by
             # mutated cleanup code).  Then remove project modules that the
@@ -1080,6 +1160,13 @@ class InnerSession:
                 killing_tests=[],
                 error=error,
             )
+        # A passing child assertion cannot establish survival of a mutation
+        # installed only in this interpreter. Preserve definite failures,
+        # timeouts and earlier runner diagnostics, but do not score this pass.
+        child_error = (
+            self.process_observation.error()
+            if self.process_observation is not None else None
+        )
         return MutantResult(
             mutant=mutant,
             killed=False,
@@ -1088,7 +1175,26 @@ class InnerSession:
             time_seconds=self.elapsed,
             test_ids_run=test_ids_run,
             killing_tests=[],
+            error=child_error,
         )
+
+
+def _django_trial(
+    finder: MutatingFinder | None, test_ids: list[str] | None, test_dir: str | None,
+    scope: ProjectModuleScope, test_times: dict[str, float] | None,
+    ordering_times: dict[str, float] | None, optimize_order: bool, preferred_test: str | None,
+) -> tuple[_ResultCollector, MutatingFinder | None, int, str | None, ProcessObservation | None, bool]:
+    session = InnerSession(
+        finder, test_ids, test_dir, scope, test_times=test_times, exitfirst=finder is not None,
+        optimize_order=optimize_order, preferred_test=preferred_test,
+    )
+    session.ordering_times = ordering_times
+    if finder is not None:
+        sys.meta_path.insert(0, finder)
+    session._run_pytest()
+    session.collector.timed_out = None  # threading.Event belongs to this interpreter
+    return (session.collector, finder, session.exit_code, session.crash,
+            session.process_observation, session.timed_out.is_set())
 
 
 def _kill_from_inconclusive(
@@ -1123,10 +1229,11 @@ def run_control(
     optimize_order: bool = False,
     preferred_test: str | None = None,
     ordering_times: dict[str, float] | None = None,
+    isolated: bool = False,
 ) -> InnerSession:
     """Run the same test selection and ordering with no mutation applied.
 
-    This is the in-process equivalent of the mutant's path used to prove
+    This uses the same execution mode as the mutant to prove
     that a setup/teardown/collection/import failure is caused by the mutant
     rather than by ambient flakiness or process state.
     """
@@ -1142,7 +1249,7 @@ def run_control(
     )
     # Match mutant ordering without enabling the mutant timer on the control.
     session.ordering_times = ordering_times
-    return session.run()
+    return session.run_isolated() if isolated else session.run()
 
 
 def run_tests_for_mutant(
@@ -1168,6 +1275,15 @@ def run_tests_for_mutant(
     recurs do we count the mutant as killed.
     """
     scope = scope or ProjectModuleScope()
+    pinned = _django_registry_module_names()
+    isolated = mutant.point.module_name in pinned
+    # Do not evict a registered model merely because another file in the
+    # same batch is currently being mutated.
+    if pinned:
+        target_sources = {
+            name: source for name, source in target_sources.items()
+            if name == mutant.point.module_name or name not in pinned
+        }
     finder = install_hook(target_sources, mutant, module_to_file)
     session = InnerSession(
         finder,
@@ -1179,7 +1295,8 @@ def run_tests_for_mutant(
         optimize_order=optimize_order,
         preferred_test=preferred_test,
     )
-    result = session.run().result_for(mutant)
+    run = InnerSession.run_isolated if isolated else InnerSession.run
+    result = run(session).result_for(mutant)
 
     # Call failures do not need a separate clean run. Optimize-order callers
     # are responsible for ensuring their tests are independent of order.
@@ -1192,7 +1309,7 @@ def run_tests_for_mutant(
     control = run_control(
         test_ids, test_dir, control_known, scope,
         optimize_order=optimize_order,
-        preferred_test=preferred_test, ordering_times=test_times,
+        preferred_test=preferred_test, ordering_times=test_times, isolated=isolated,
     )
     if control.error() is not None or control.failures():
         reason = control.error()
@@ -1227,7 +1344,7 @@ def run_tests_for_mutant(
         optimize_order=optimize_order,
         preferred_test=preferred_test,
     )
-    confirmation = session2.run().result_for(mutant)
+    confirmation = run(session2).result_for(mutant)
     if (
         confirmation.status == "error"
         and (confirmation.error or "").startswith("inconclusive:")
@@ -1294,6 +1411,7 @@ def run_baseline(
     test_dir: str | None,
     known_user_modules: frozenset[str],
     scope: ProjectModuleScope,
+    *, isolated: bool = False,
 ) -> InnerSession:
     """Run the tests once with no import hook installed: nothing is mutated."""
     _prepare_source_bytecode(scope)
@@ -1305,4 +1423,4 @@ def run_baseline(
         known_user_modules=known_user_modules,
         exitfirst=False,
     )
-    return session.run()
+    return session.run_isolated() if isolated else session.run()

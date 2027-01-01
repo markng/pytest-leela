@@ -3472,17 +3472,29 @@ def describe_same_failure_evidence():
     def it_names_an_actual_confirmation_timeout_without_promoting_the_original_failure(
         tmp_path, monkeypatch
     ):
+        from tests.leela.timeout_helpers import ManualTimer
+
+        class Timer(ManualTimer):
+            instances = []
+
+        monkeypatch.setattr(threading, "Timer", Timer)
         code = "\n".join("    " + line for line in counter_code.splitlines())
         project = _project(tmp_path, monkeypatch,
-            "import pytest\nimport time\nfrom evidence_target import add\n"
+            "import pytest\nimport threading\nfrom evidence_target import add\n"
             "@pytest.fixture\ndef endpoint():\n" + code + "\n"
             "    if attempt == 1:\n        raise OSError('initial setup outage')\n"
-            "    if attempt == 3:\n        time.sleep(5.1)\n"
-            "def test_first(endpoint):\n    assert isinstance(add(1, 2), int)\n"
-            "def test_last():\n    pass\n")
-        ids = [f"evidence_tests/test_b_evidence.py::test_{name}" for name in ("first", "last")]
+            "    if attempt == 3:\n        threading.Timer.active.fire()\n"
+            "def describe_evidence():\n"
+            "    def it_runs_first(endpoint):\n        assert isinstance(add(1, 2), int)\n"
+            "    def it_runs_last():\n        pass\n")
+        ids = [f"evidence_tests/test_b_evidence.py::describe_evidence::it_runs_{name}"
+               for name in ("first", "last")]
         result = _baseline_then_mutant(tmp_path, project, ids, dict.fromkeys(ids, 0.0))
         assert result.tests_run == 1
+        assert (tmp_path / "attempts.txt").read_text() == "4"
+        assert [timer.fired for timer in Timer.instances] == [False, True]
+        assert all(timer.interval == 5.0 for timer in Timer.instances)
+        assert all(timer.started and timer.cancelled for timer in Timer.instances)
         _assert_inconclusive_diagnostics_roundtrip(result, tmp_path, [
             "setup:", "OSError: initial setup outage", "confirmation: killed", "<timeout>",
         ])

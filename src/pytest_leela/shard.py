@@ -118,7 +118,7 @@ def _result_evidence(plan: Plan, index: int, path: Path) -> dict[str, object]:
         lines = raw[:-1].split(b"\n")
         if len(lines) != len(expected):
             raise ShardError("shard JSONL completion count mismatch")
-        outcomes = {"killed": 0, "survived": 0, "error": 0}
+        outcomes = {"killed": 0, "survived": 0, "timeout": 0, "error": 0}
         for i, line in zip(expected, lines, strict=True):
             row = json.loads(line)
             if (not isinstance(row, dict) or set(row) != {"schema_version", "mutant_id", "file_path", "module_name", "lineno",
@@ -126,8 +126,8 @@ def _result_evidence(plan: Plan, index: int, path: Path) -> dict[str, object]:
                 or type(row["schema_version"]) is not int or row["schema_version"] not in (1, 2)
                 or any(type(row[k]) is not int for k in ("mutant_id", "lineno", "col_offset"))
                 or not isinstance(row["file_path"], str) or not isinstance(row["verdict"], str)
-                or (row["verdict"] not in outcomes
-                    and not (row["schema_version"] == 2 and row["verdict"] == "timeout"))
+                or row["verdict"] not in outcomes
+                or (row["schema_version"] == 1 and row["verdict"] == "timeout")
                 or not _finite_time(row["wall_time_seconds"])):
                 raise ShardError("invalid shard JSONL v1/v2 row")
             file = Path(row["file_path"])
@@ -135,26 +135,35 @@ def _result_evidence(plan: Plan, index: int, path: Path) -> dict[str, object]:
             expected_path = PurePosixPath(str(plan.occurrences[i][1]))
             if not file.is_absolute() or file.parts[-len(expected_path.parts):] != expected_path.parts or identity != [plan.occurrences[i][j] for j in (0, 2, 3, 4, 5, 6)]:
                 raise ShardError(f"unexpected shard JSONL identity for occurrence {i}")
-            # Keep receipt/aggregate scoring compatible: deadlines still count as kills.
-            outcomes["killed" if row["verdict"] == "timeout" else row["verdict"]] += 1
+            outcomes[row["verdict"]] += 1
     except (OSError, ValueError) as exc:
         raise ShardError(f"cannot read shard JSONL {path.name}: {exc}") from exc
-    return {"schema": 1, "plan": plan.seal, "index": index, "count": plan.count,
+    return {"schema": 2, "plan": plan.seal, "index": index, "count": plan.count,
             "completed": len(expected), "jsonl_sha256": hashlib.sha256(raw).hexdigest(),
             "outcomes": outcomes}
 
 
 def verify_results(plan: Plan, outputs: list[Path]) -> dict[str, int]:
     seen = set()
-    totals = {"killed": 0, "survived": 0, "error": 0}
+    totals = {"killed": 0, "survived": 0, "timeout": 0, "error": 0}
     for path in outputs:
         receipt = _read_object(receipt_path(path))
         index = receipt.get("index")
         if type(index) is not int or not 0 <= index < plan.count or index in seen:
             raise ShardError("unexpected or duplicate shard index")
         expected = _result_evidence(plan, index, path)
+        # Validate old receipts against their original folded representation,
+        # but aggregate the distinct outcomes recovered from the JSONL below.
+        comparable = expected
+        if type(receipt.get("schema")) is int and receipt["schema"] == 1:
+            outcomes = expected["outcomes"]
+            assert isinstance(outcomes, dict)
+            comparable = {**expected, "schema": 1, "outcomes": {
+                "killed": outcomes["killed"] + outcomes["timeout"],
+                "survived": outcomes["survived"], "error": outcomes["error"],
+            }}
         try:
-            matches = _digest(receipt) == _digest(expected)
+            matches = _digest(receipt) == _digest(comparable)
         except (ValueError, OverflowError) as exc:
             raise ShardError("invalid shard completion receipt values") from exc
         if not matches:

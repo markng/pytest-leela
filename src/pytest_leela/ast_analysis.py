@@ -69,6 +69,15 @@ def eligible_assignment_rhs(node: ast.Assign | ast.AnnAssign) -> ast.expr | None
     return None
 
 
+def inline_dict_string_values(node: ast.Dict) -> list[ast.Constant]:
+    """Direct nonempty string values of literal entries, never ** expansions."""
+    return [
+        value for key, value in zip(node.keys, node.values)
+        if key is not None and isinstance(value, ast.Constant)
+        and isinstance(value.value, str) and value.value
+    ]
+
+
 def is_bare_predicate(test: ast.expr) -> bool:
     """Match a name, attribute access, or call at the predicate root."""
     return isinstance(test, (ast.Name, ast.Attribute, ast.Call))
@@ -94,6 +103,8 @@ class _MutationPointCollector(ast.NodeVisitor):
                     node_type="BinOp",
                     original_op=op_name,
                     inferred_type=None,  # Filled in by type_extractor
+                    end_lineno=node.end_lineno,
+                    end_col_offset=node.end_col_offset,
                 )
             )
         self.generic_visit(node)
@@ -142,6 +153,23 @@ class _MutationPointCollector(ast.NodeVisitor):
                     col_offset=node.col_offset,
                     node_type="UnaryOp",
                     original_op=op_name,
+                    inferred_type=None,
+                )
+            )
+        self.generic_visit(node)
+
+    def visit_Dict(self, node: ast.Dict) -> None:
+        for value in inline_dict_string_values(node):
+            self.points.append(
+                MutationPoint(
+                    file_path=self.file_path,
+                    module_name=self.module_name,
+                    lineno=value.lineno,
+                    col_offset=value.col_offset,
+                    end_lineno=value.end_lineno,
+                    end_col_offset=value.end_col_offset,
+                    node_type="DictValue",
+                    original_op="str_literal",
                     inferred_type=None,
                 )
             )
@@ -246,6 +274,8 @@ class _MutationPointCollector(ast.NodeVisitor):
                 node_type="IfExp",
                 original_op="ternary",
                 inferred_type=None,
+                end_lineno=node.end_lineno,
+                end_col_offset=node.end_col_offset,
             )
         )
         self.generic_visit(node)
@@ -411,3 +441,39 @@ def find_mutation_points_in_file(file_path: str) -> list[MutationPoint]:
     source = path.read_text()
     module_name = path.stem
     return find_mutation_points(source, file_path, module_name)
+
+
+def import_time_positions(source: str) -> set[tuple[int, int]]:
+    """Locations whose execution belongs to module initialization.
+
+    Import coverage records *who imported first*, not all consumers of the
+    initialized state. Function bodies are deferred, but their decorators,
+    defaults and annotations execute in the enclosing scope. Class bodies
+    execute immediately. Treat generator expressions conservatively here.
+    """
+    positions: set[tuple[int, int]] = set()
+
+    class Visitor(ast.NodeVisitor):
+        def generic_visit(self, node: ast.AST) -> None:
+            if isinstance(node, (ast.expr, ast.stmt)):
+                positions.add((node.lineno, node.col_offset))
+            super().generic_visit(node)
+
+        def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+            positions.add((node.lineno, node.col_offset))
+            for decorator in node.decorator_list:
+                self.visit(decorator)
+            self.visit(node.args)
+            if node.returns is not None:
+                self.visit(node.returns)
+            for parameter in node.type_params:
+                self.visit(parameter)
+
+        visit_AsyncFunctionDef = visit_FunctionDef
+
+        def visit_Lambda(self, node: ast.Lambda) -> None:
+            positions.add((node.lineno, node.col_offset))
+            self.visit(node.args)
+
+    Visitor().visit(ast.parse(source))
+    return positions

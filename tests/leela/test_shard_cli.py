@@ -49,7 +49,7 @@ def test_shared_plan_keeps_exact_occurrences_and_verdicts(pytester):
 
     output0, output1 = ('shard0.jsonl', 'shard1.jsonl')
     good = verify(output0, output1)
-    assert good.returncode == 1 and json.loads(good.stdout) == dict(Counter(m['verdict'] for m in full) | {'error': 0})
+    assert good.returncode == 1 and json.loads(good.stdout) == dict(Counter(m['verdict'] for m in full) | {'error': 0, 'timeout': 0})
     assert verify(output0).returncode == 2
     assert verify(output0, output0).returncode == 2
     sidecar = pytester.path / (output1 + '.receipt.json')
@@ -169,4 +169,4 @@ def test_package_initializer_has_same_identity_and_verdict_in_planned_shards(pyt
         cwd=pytester.path, capture_output=True, text=True, timeout=5,
     )
     assert verified.returncode == 0, verified.stdout + verified.stderr
-    assert json.loads(verified.stdout) == {'killed': 2, 'survived': 0, 'error': 0}
+    assert json.loads(verified.stdout) == {'killed': 2, 'survived': 0, 'timeout': 0, 'error': 0}

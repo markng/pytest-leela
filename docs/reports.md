@@ -44,16 +44,22 @@ timeouts and errors. Their displayed score is kills / (kills + survivors),
 excluding timeouts and errors; a timeout is never assertion-kill evidence.
 This reporting-only score deliberately differs from the historical Python API:
 `RunResult.killed`, `MutantResult.status`, `mutants_scored`, and `mutation_score`
-still count timeouts as kills. Admission, merge/gating, exit decisions and shard
-receipt totals are unchanged; changing those semantics is a separate decision. Timing
+still count timeouts as kills. Admission, merge/gating and exit decisions are unchanged; changing those
+semantics is a separate decision. Shard receipt totals distinguish timeouts
+from kills, as described below. Timing
 observers retain the legacy `status` and receive a default-false `timed_out` flag.
 ## Shard compatibility
 
 See [sharding](sharding.md) for the complete plan/worker/receipt workflow.
 The shard verifier accepts both versions (including mixed v1/v2 shard outputs
-with valid prior receipts), but rejects `timeout` in a v1 row. Receipt format,
-provenance, exact completion order, and completion checks are unchanged. Existing
-v1 files remain readable but cannot distinguish deadlines retrospectively.
+with valid prior receipts), but rejects `timeout` in a v1 row. New completion
+receipts use schema 2 with exact integer counts for `killed`, `survived`,
+`timeout` and `error`; `completed` includes all four outcomes. The verifier also
+accepts schema-1 receipts, validates their historical timeout-as-kill counts,
+and recovers separate totals from the JSONL. It cannot recover timeout
+attribution from v1 JSONL, where deadlines were already recorded as kills.
+Plan provenance, exact completion order, byte digests and completion checks
+remain enforced for both receipt versions.
 The former `--leela-jsonl-format` option is removed (including values 1 and 2).
 The file is not a success marker: check pytest's exit status. A sink error aborts
 mutation testing with a diagnostic and a nonzero exit; the file may be incomplete.

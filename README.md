@@ -58,9 +58,9 @@ for each mutant, and prints a summary. It does not edit your source files.
 | Verdict | Meaning |
 |---|---|
 | **killed** | A test caught the mutation, or a non-call-phase failure was causally confirmed. |
-| **survived** | Tests passed. Inspect the behavior and add a meaningful assertion if it should matter. |
+| **survived** | Tests passed with no observed child launch. Inspect the behavior and add a meaningful assertion if it should matter. |
 | **timeout** | A runner deadline, not evidence of an assertion kill. |
-| **error** | An inconclusive failure; no trustworthy verdict was obtained. |
+| **error** | No trustworthy verdict was obtained, including passing tests with unverified child mutation visibility. |
 
 The displayed score is **killed / (killed + survived)**; timeouts and errors are
 excluded. A high score is not proof of correctness. Surviving mutants fail the
@@ -82,10 +82,30 @@ self-contained report in a browser to inspect survivors interactively.
 - [Execution and API](docs/execution.md): baselines, Django, reloads and legacy semantics.
 - [Documentation index](docs/README.md) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/markng/pytest-leela/issues)
 
-Leela runs mutants serially in-process via import hooks. `--max-cores` limits CPU
+Leela runs mutants serially via import hooks. Registered Django model and
+admin targets use fresh interpreters; other targets run in-process.
+`--max-cores` limits CPU
 affinity where supported; it is not a mutant worker count. Read the execution
 and CI guides before integrating framework-heavy or order-sensitive suites.
 
 ## License
 
 [MIT](LICENSE)
+
+### Concurrency reporting
+
+The terminal summary separates Leela mutation parallelism from observed pytest
+workers and from configuration (`--max-cores` and the outer pytest `-n`).
+Leela still dispatches mutation attempts serially. Official pytest protocol hooks
+observe in-process mutation workers; official xdist node-ready/node-down hooks
+observe the peak number of live, ready xdist workers (not simultaneous test
+bodies). Requested `-n` values are never evidence of workers starting.
+
+Baseline sessions are excluded. No observed work reports **0**; an observed
+in-process protocol reports **1**. Neither proves the absence of nested workers:
+nested sessions that do not load the probe cannot be observed, so their
+concurrency is explicitly **unknown**, even when a supported worker was seen.
+Third-party dispatch hooks also make the overall observation **unknown**.
+This does not measure CPU usage or concurrency inside a test (threads,
+subprocesses, async tasks). Reporting uses hooks only, never replaces
+`pytest.main()`, and does not change execution, defaults, or JSONL events.

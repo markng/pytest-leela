@@ -1,5 +1,115 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Refresh Django model-signal registrations owned by reloaded project modules
+  during in-process runs, preventing duplicate baseline deliveries and stale
+  receiver bodies masking mutations. Restore the caller's registrations after
+  each run, without repeating app startup or changing unrelated receivers.
+- Isolate registered Django model and admin targets in fresh interpreters.
+  This prevents failed imports and stale model identities from changing
+  later verdicts, at the cost of process startup per trial.
+
+## 0.26.5 — 2026-12-30
+
+### Fixed
+
+- Report passing tests that launch an observed child process as unscored
+  errors when the child’s mutation visibility cannot be verified. Previously
+  these attempts could appear as survivors. This may increase error counts
+  for suites that launch subprocesses. (#133)
+
+## 0.26.4 — 2026-12-11
+
+### Fixed
+
+- Restore distribution discovery after in-process pytest sessions first import
+  `importlib_metadata`, so repeated sessions still discover pytest-describe's
+  nested examples. Preserve the caller's preloaded discovery state. (#125)
+
+### Verification
+
+- Characterize nested, parametrized pytest-describe selection and private
+  aliases for imported production functions; defaults are unchanged. (#124)
+
+## 0.26.3 — 2026-12-11
+
+### Fixed
+
+- Select the tests that execute a multiline conditional’s guard even when the
+  guard is below the expression’s first line. This avoids reporting a false
+  survivor when an omitted test would catch the mutation. (#122)
+
+## 0.26.2 — 2026-12-10
+
+### Fixed
+
+- Preserve intentionally retained Django registry modules and the modules their
+  package ancestors reference during in-process pytest runs. This prevents false
+  failures caused by loading a second copy of a class used by the unchanged
+  baseline. (#115)
+
+## 0.26.1 — 2026-12-09
+
+### Fixed
+
+- Report observed pytest test-worker concurrency separately from Leela's mutation workers using supported pytest hooks. Leave `pytest.main` unchanged and report unknown when a nested run cannot be observed. (#109)
+
+### Verification
+
+- Add bounded release-conformance probes and regression tests. (#112)
+
+## 0.26.0 — 2026-12-09
+
+### Added
+
+- Add the opt-in `dict_value` mutation category: replace one direct nonempty
+  string value in a dictionary literal with `""`, using its exact AST span.
+  Keys, expansions, computed values and dictionary comprehensions are excluded.
+  Default operators are unchanged. Explicit `all` includes `dict_value`, so
+  all-operator runs can have a larger score denominator and a different score.
+  This ships the previously proposed operator from #107; the historical review
+  proposal's review-only/no-release wording no longer describes release status.
+
+### Fixed
+
+- Automatically refresh Celery tasks owned by modules being reloaded during each
+  in-process baseline or mutation run, including retained project registrations.
+  Temporarily detach matching tasks and shared-task finalizers, then restore
+  prior task/callback identities and current/default app pointers on cleanup.
+  Preserve unrelated registrations without importing Celery, finalizing apps or
+  clearing whole registries. Verified with optional Celery 5.6.3; this is scoped
+  serial in-process handling, not worker/concurrent-registration support or
+  general application-state rollback. (#108)
+
+### Documentation
+
+- Document the offline Leela conformance suite, its local command and evidence
+  boundaries; external PyMutBench behavior remains unmeasured. (#106)
+
+This release is based on combined public main
+`6f66730a4278eeea25f23cdb1b9fa936d1ab0272` (#107 and #108 included).
+#109 and #110 are not included.
+
+## 0.25.3 — 2026-12-09
+
+### Fixed
+
+- Identify generated nested arithmetic mutation sites by their full AST span,
+  so expressions such as `a + b + c` mutate only one operator at a time.
+  Type enrichment and ordering hints distinguish the same sites. Preserve legacy
+  ordering hints for unchanged no-span sites without reusing potentially
+  conflated arithmetic hints. (#104)
+- Keep timeouts distinct from assertion kills in shard receipt totals, preserving
+  receipt correctness and legacy join compatibility. (#92, #100)
+
+### Changed
+
+- Rewrite the README with a working quick start and focused documentation guides;
+  use a concise package description on PyPI. (#93)
+
 ## 0.25.2 — 2026-12-08
 
 ### Fixed
@@ -59,12 +169,6 @@
   clean baseline, validate the plan and write selected test IDs and provenance,
   then stop before mutant dispatch. The `executed: false` sidecar is diagnostic,
   not a verdict, completion receipt or evidence of historical run parity. (#78)
-
-## Unreleased
-
-- Always write JSONL schema v2 in serial and sharded runs, distinguishing
-  timeout verdicts without opt-in. Remove the JSONL version switch and v1-write
-  fallback; retain historical v1 and mixed-version shard reader support.
 
 ## 0.24.2 — 2026-12-06
 

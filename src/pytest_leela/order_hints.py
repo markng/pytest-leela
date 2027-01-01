@@ -70,8 +70,15 @@ def mutation_fingerprint(mutant: Mutant, source: str, root: Path) -> str | None:
     else:
         names, line, _, digest = scope
         location = ["function", names, digest, point.lineno - line]
-    return _digest([relative, location, point.col_offset, point.node_type,
-                    point.original_op, mutant.replacement_op])
+    identity: list[object] = [relative, location, point.col_offset, point.node_type,
+                              point.original_op, mutant.replacement_op]
+    # No-span sites retain the exact legacy payload (not two appended nulls).
+    # Span-aware sites must never fall back to a potentially conflated old hint.
+    if point.end_lineno is not None or point.end_col_offset is not None:
+        # Relative end lines retain hints across unrelated preceding edits.
+        end_line = None if point.end_lineno is None else point.end_lineno - point.lineno
+        identity.extend([end_line, point.end_col_offset])
+    return _digest(identity)
 
 
 class OrderHints:

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from pytest_leela.concurrency import WorkerObservation, observe_workers
 from pytest_leela.config import load_config
 from pytest_leela.coverage_tracker import CoveragePlugin
 from pytest_leela.engine import BaselineFailure, Engine
@@ -309,17 +310,30 @@ class LeelaPlugin:
         with self.config.stash[blocking_manager_key].unblock():
             yield
 
-    def _concurrency_summary(self, mutant_ran: bool, max_cores: int | None) -> str:
+    def _concurrency_summary(
+        self, mutant_ran: bool, max_cores: int | None,
+        workers_observed: WorkerObservation | None = None,
+    ) -> str:
         # The current Engine calls the mutant runner synchronously. A completed
         # call therefore establishes a peak of one, regardless of CPU settings.
         peak = "1 (serial)" if mutant_ran else "0 (no mutants executed)"
         outer_workers = self.config.getoption("numprocesses", default=None)
         cores = "unset" if max_cores is None else str(max_cores)
         workers = "unset" if outer_workers is None else str(outer_workers)
+        worker_peak = (
+            workers_observed.summary() if workers_observed is not None
+            else "unknown (no observation)" if mutant_ran
+            else "0 (no pytest workers observed)"
+        )
+        dispatch = (
+            "serial pytest.main() calls with fresh Django interpreters"
+            if workers_observed is not None and workers_observed.isolated
+            else "serial calls to in-process pytest.main()"
+        )
         return (
             f"Leela mutant concurrency (observed peak): {peak}\n"
-            "Mutation test dispatch model: serial calls to in-process pytest.main()\n"
-            "Pytest test/worker concurrency during mutation: not measured\n"
+            f"Mutation test dispatch model: {dispatch}\n"
+            f"Pytest worker concurrency during mutation (observed peak): {worker_peak}\n"
             f"Configured only: --max-cores={cores}; outer pytest -n={workers}"
         )
 
@@ -465,7 +479,7 @@ class LeelaPlugin:
                     except OSError:
                         pass
                 write_progress("finding runnable mutants", leading_newline=True)
-                with self._outer_django_db_unblocked():
+                with self._outer_django_db_unblocked(), observe_workers() as workers_observed:
                     result = engine.run(
                         target_files,
                         test_node_ids=test_node_ids,
@@ -503,7 +517,7 @@ class LeelaPlugin:
                 write_progress(f"  {timing_detail(timing)}")
 
         report = format_terminal_report(result)
-        report += f"\n{self._concurrency_summary(bool(timings), limits.max_cores)}\n{ordering}\n"
+        report += f"\n{self._concurrency_summary(bool(timings), limits.max_cores, workers_observed)}\n{ordering}\n"
 
         write_terminal_report(report)
 
