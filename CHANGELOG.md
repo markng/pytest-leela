@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- Refresh Django model-signal registrations owned by reloaded project modules
+  during in-process runs, preventing duplicate baseline deliveries and stale
+  receiver bodies masking mutations. Restore the caller's registrations after
+  each run, without repeating app startup or changing unrelated receivers.
 - Isolate registered Django model and admin targets in fresh interpreters.
   This prevents failed imports and stale model identities from changing
   later verdicts, at the cost of process startup per trial.
