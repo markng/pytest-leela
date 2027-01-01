@@ -403,6 +403,9 @@ class _ResultCollector:
         self.collection_error_ids: list[str] = []
         self.failure_evidence: dict[tuple[str, str], _FailureEvidence] = {}
         self.total = 0
+        self.started_at: float | None = None
+        self.startup_seconds = 0.0
+        self._first_call_seen = False
         self.session_started = False
         # Why a conftest or test module called pytest.exit() at import.
         self.deliberate_exit: str | None = None
@@ -413,6 +416,15 @@ class _ResultCollector:
         # pytest 7 reports such a failure on the Session (empty nodeid); it
         # is then recorded under the conftest's path.
         self._session_conftest_failure: str | None = None
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_runtest_call(self, item: Any) -> None:
+        # Includes app loading, collection and first session/DB fixture setup,
+        # but never the duration of the selected test suite.
+        if not self._first_call_seen:
+            self._first_call_seen = True
+            if self.started_at is not None:
+                self.startup_seconds = time.monotonic() - self.started_at
 
     def pytest_sessionstart(self, session: Any) -> None:
         self.session_started = True
@@ -691,7 +703,10 @@ class InnerSession:
         exitfirst: bool = True,
         optimize_order: bool = False,
         preferred_test: str | None = None,
+        startup_allowance: float = 0.0,
     ) -> None:
+        self.startup_allowance = startup_allowance
+        self.measure_startup = False
         self.optimize_order = optimize_order
         self.preferred_test = preferred_test
         self.finder = finder
@@ -784,6 +799,7 @@ class InnerSession:
                 outcome = worker.submit(
                     _django_trial, self.finder, self.test_ids, self.test_dir, self.scope,
                     self.test_times, self.ordering_times, self.optimize_order, self.preferred_test,
+                    self.startup_allowance,
                 ).result()
         except BrokenProcessPool as exc:
             self.crash = f"Django trial exited without a result: {exc}"
@@ -843,7 +859,10 @@ class InnerSession:
         timeout_seconds: float | None = None
         if self.test_times is not None and self.test_ids:
             total_expected = sum(self.test_times.get(t, 1.0) for t in self.test_ids)
-            timeout_seconds = max(2 * total_expected + 1.0, 5.0)
+            # Keep the test-call budget; cold Django trials additionally need
+            # measured app/collection/session-fixture headroom. Both timers
+            # remain armed during startup, including hangs before collection.
+            timeout_seconds = max(2 * total_expected + 1.0, 5.0) + self.startup_allowance
             timer = threading.Timer(timeout_seconds, self.timed_out.set)
             timer.daemon = True
             timer.start()
@@ -868,6 +887,8 @@ class InnerSession:
                 observe_processes() as process_observation,
             ):
                 self.process_observation = process_observation
+                if self.measure_startup:
+                    self.collector.started_at = time.monotonic()
                 self.exit_code = pytest.main(self._args(), plugins=plugins)
         except KeyboardInterrupt:
             raise
@@ -1081,12 +1102,15 @@ def _django_trial(
     finder: MutatingFinder | None, test_ids: list[str] | None, test_dir: str | None,
     scope: ProjectModuleScope, test_times: dict[str, float] | None,
     ordering_times: dict[str, float] | None, optimize_order: bool, preferred_test: str | None,
+    startup_allowance: float = 0.0,
 ) -> tuple[_ResultCollector, MutatingFinder | None, int, str | None, ProcessObservation | None, bool]:
     session = InnerSession(
         finder, test_ids, test_dir, scope, test_times=test_times, exitfirst=finder is not None,
         optimize_order=optimize_order, preferred_test=preferred_test,
+        startup_allowance=startup_allowance,
     )
     session.ordering_times = ordering_times
+    session.measure_startup = finder is None
     if finder is not None:
         sys.meta_path.insert(0, finder)
     session._run_pytest()
@@ -1162,6 +1186,7 @@ def run_tests_for_mutant(
     *,
     optimize_order: bool = False,
     preferred_test: str | None = None,
+    startup_allowance: float = 0.0,
 ) -> MutantResult:
     """Run tests against a single mutant, return the result.
 
@@ -1192,6 +1217,7 @@ def run_tests_for_mutant(
         test_times=test_times,
         optimize_order=optimize_order,
         preferred_test=preferred_test,
+        startup_allowance=startup_allowance if isolated else 0.0,
     )
     run = InnerSession.run_isolated if isolated else InnerSession.run
     result = run(session).result_for(mutant)
@@ -1241,6 +1267,7 @@ def run_tests_for_mutant(
         test_times=test_times,
         optimize_order=optimize_order,
         preferred_test=preferred_test,
+        startup_allowance=startup_allowance if isolated else 0.0,
     )
     confirmation = run(session2).result_for(mutant)
     if (
