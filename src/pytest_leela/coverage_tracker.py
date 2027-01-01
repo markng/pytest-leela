@@ -79,7 +79,7 @@ class CoveragePlugin:
         # module. Calling this bound descriptor still bypasses user hooks.
         module_namespace = vars(types.ModuleType)["__dict__"].__get__
         for module in list(sys.modules.values()):
-            if not isinstance(module, types.ModuleType):
+            if not issubclass(type(module), types.ModuleType):
                 continue
             # The base descriptor bypasses LazyLoader and user attribute hooks,
             # including a module subclass's __dict__ property.
@@ -87,10 +87,10 @@ class CoveragePlugin:
             if namespace.get("__file__") not in self.target_files:
                 continue
             for value in list(namespace.values()):
-                if not isinstance(value, functools._lru_cache_wrapper):
+                if not issubclass(type(value), functools._lru_cache_wrapper):
                     continue
                 wrapped = vars(value).get("__wrapped__")
-                if (isinstance(wrapped, types.FunctionType)
+                if (issubclass(type(wrapped), types.FunctionType)
                         and wrapped.__code__.co_filename in self.target_files):
                     caches[value] = wrapped
         return caches
